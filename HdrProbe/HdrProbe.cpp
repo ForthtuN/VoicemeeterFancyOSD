@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
 #include <string>
 #include <stdexcept>
 using Microsoft::WRL::ComPtr;
@@ -55,9 +56,13 @@ void Check(HRESULT hr) {
 }
 
 void InitRenderer() {
-    Check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
         D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
-        &device, nullptr, nullptr));
+        &device, nullptr, nullptr);
+    if (FAILED(hr) && staticProbe) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+        &device, nullptr, nullptr);
+    Check(hr);
     ComPtr<IDXGIDevice> dxgiDevice;
     Check(device.As(&dxgiDevice));
     ComPtr<IDXGIAdapter> adapter;
