@@ -10,9 +10,9 @@ This repository is a maintained fork of the original [A-tG/VoicemeeterFancyOSD](
 
 Download the latest build from this fork's [Releases](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases) page.
 
-The program is portable. Extract the archive and run `VoicemeeterFancyOsdHost.exe`.
+The program is portable. Choose the Windows x64 or x86 archive that matches your runtime, and extract the contained `VoicemeeterFancyOSD` folder. Run `VoicemeeterFancyOsd.exe` for the normal OSD. If it cannot appear above a fullscreen application, exit it and try `VoicemeeterFancyOsdHost.exe` instead. Do not run both at once.
 
-Windows 10 or newer is recommended. The current build uses .NET 10 Desktop Runtime. If it is not already installed, you can install it with:
+Windows 10 or newer is recommended. The current build uses .NET 10 Desktop Runtime. Install the runtime for the same architecture as the archive if it is missing. For x64 Windows, for example:
 
 `winget install Microsoft.DotNet.DesktopRuntime.10`
 
@@ -26,6 +26,9 @@ Windows 10 or newer is recommended. The current build uses .NET 10 Desktop Runti
 - Improved configuration reloads, shutdown handling and general runtime reliability.
 - Safer application updates with better rollback behavior.
 - Improved fullscreen overlay cleanup so the render window is not left behind after the OSD hides.
+- Recover the normal overlay render surface after display changes and recover from persistent Voicemeeter API errors and NVIDIA TDR events.
+- Avoid temporary DPI query windows and keep saved settings safe if their configuration cannot be read.
+- Less timer and log activity while the OSD is paused.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
@@ -33,7 +36,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 - Fullscreen overlay support depends on Windows and the application being used. If Xbox Game Bar or the normal Windows volume overlay cannot appear above an application, this OSD may not be able to either.
 - Some OpenGL applications may not show the OSD correctly.
-- NVIDIA RTX HDR can still temporarily drop in some games while the OSD is visible. This is still being investigated.
+- In 1.2.2.4 the normal executable preserved RTX HDR while changing volume on a tested Windows/NVIDIA configuration. Other games, drivers and fullscreen modes (including the separate fullscreen host) can behave differently; try the normal executable first if RTX HDR is important.
 
 ## Usage
 
@@ -43,7 +46,7 @@ The tray icon gives access to settings and pause controls.
 
 ## Troubleshooting
 
-`VoicemeeterFancyOsdHost.exe`, `hostfxr.dll` and `DXGI.dll` are used for fullscreen overlay support. If the host executable does not start, try launching `VoicemeeterFancyOsd.exe` directly. The normal executable may work when the fullscreen host does not, but fullscreen overlay support can be reduced.
+`VoicemeeterFancyOsdHost.exe`, `hostfxr.dll` and `DXGI.dll` are the optional fullscreen host files. The normal executable may work when the fullscreen host does not, but fullscreen overlay support can be reduced. Both launchers are included in each Windows release. HDR diagnostic experiments are separate from the stable packages.
 
 Avoid running the program from `Program Files`, since Windows permissions can interfere with configuration files and self-updates.
 

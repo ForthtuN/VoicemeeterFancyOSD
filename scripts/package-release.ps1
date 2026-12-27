@@ -1,0 +1,72 @@
+# Package the clean Windows Actions build; never use an installed app directory.
+$ErrorActionPreference = 'Stop'
+$project = [xml](Get-Content 'VoicemeeterOsdProgram/VoicemeeterOsdProgram.csproj' -Raw)
+$version = $project.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Invalid release version: $version" }
+
+function Get-PEMachine($path) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5a4d) { throw "Invalid DOS header: $path" }
+        $reader.BaseStream.Position = 0x3c
+        $peOffset = $reader.ReadInt32()
+        $reader.BaseStream.Position = $peOffset
+        if ($reader.ReadUInt32() -ne 0x4550) { throw "Invalid PE header: $path" }
+        return $reader.ReadUInt16()
+    }
+    finally { $reader.Dispose() }
+}
+
+$out = New-Item -ItemType Directory -Path 'release-packages'
+$checksums = @()
+$required = @('VoicemeeterFancyOsd.exe','VoicemeeterFancyOsd.dll',
+    'VoicemeeterFancyOsdHost.exe','DXGI.dll','hostfxr.dll',
+    'VoicemeeterFancyOsd.runtimeconfig.json','VoicemeeterFancyOsd.deps.json')
+
+foreach ($architecture in @('x64','x86')) {
+    $source = Join-Path $PWD "$architecture\Release"
+    $stage = New-Item -ItemType Directory -Path "release-stage-$architecture"
+    $package = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'VoicemeeterFancyOSD')
+    foreach ($name in $required) {
+        if (!(Test-Path -LiteralPath (Join-Path $source $name) -PathType Leaf)) {
+            throw "Missing $architecture release file: $name"
+        }
+    }
+    $assembly = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $source 'VoicemeeterFancyOsd.dll'))
+    if ($assembly.Version.ToString() -ne $version) { throw "Assembly version mismatch: $($assembly.Version)" }
+    $machine = if ($architecture -eq 'x64') { 0x8664 } else { 0x14c }
+    foreach ($name in @('VoicemeeterFancyOsd.exe','VoicemeeterFancyOsdHost.exe','DXGI.dll','hostfxr.dll')) {
+        if ((Get-PEMachine (Join-Path $source $name)) -ne $machine) {
+            throw "Wrong machine architecture for $architecture release: $name"
+        }
+    }
+
+    Get-ChildItem -LiteralPath $source -Force |
+      Where-Object { $_.Name -notin @('HDRProbe','config','logs','diagnostics') } |
+      ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $package.FullName -Recurse -Force }
+    foreach ($name in @('LICENSE','README.md','CHANGELOG.md')) {
+        Copy-Item -LiteralPath $name -Destination $package.FullName
+    }
+
+    # The self-updater expects exactly this top-level directory.
+    $zipName = "VoicemeeterFancyOSD-$version-win-$architecture.zip"
+    $zip = Join-Path $out.FullName $zipName
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage.FullName, $zip,
+        [IO.Compression.CompressionLevel]::Optimal, $false)
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+        foreach ($name in $required + @('LICENSE','README.md','CHANGELOG.md')) {
+            if ($entries -notcontains "VoicemeeterFancyOSD/$name") { throw "ZIP layout missing: $name" }
+        }
+        if ($entries | Where-Object { $_ -notlike 'VoicemeeterFancyOSD/*' -or
+            $_ -match '(?i)(^|/)(config|logs|diagnostics|HDRProbe)(/|$)' }) {
+            throw "Unexpected ZIP entry in $zipName"
+        }
+    }
+    finally { $archive.Dispose() }
+    $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $checksums += "$hash  $zipName"
+    Write-Host "Verified $zipName ($architecture, assembly $version, SHA256 $hash)"
+}
+$checksums | Set-Content -LiteralPath (Join-Path $out.FullName 'SHA256SUMS.txt') -Encoding utf8NoBOM

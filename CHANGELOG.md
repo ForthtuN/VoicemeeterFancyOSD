@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.2.2.4
+
+### Improved
+
+- The normal OSD preserved NVIDIA RTX HDR while changing volume on a tested Windows/NVIDIA configuration.
+- Avoid showing a temporary WPF window when querying monitor DPI; correct mixed-DPI positioning and screen fallback.
+- Restore invalidated render surfaces after display changes and NVIDIA GPU recovery, and retry persistent Voicemeeter API errors with a bounded recovery policy.
+- Keep the low-frequency polling interval while paused, avoiding unnecessary timer changes and log writes.
+- Restore window settings safely, retain configured scaling, and keep settings accessible in narrower windows.
+
+### Fixed
+
+- Preserve existing configuration when reading fails, and apply the saved render mode reliably at startup.
+- Avoid sending update-close signals to unrelated executables or other installations.
+- Validate numeric settings, keep strip selections synchronized, and refresh the Info tab when reopened.
+- Correct SEL button changes and animation handling, and hide unsupported Standard-edition controls.
+- Correct exclusive screen boundaries, 32-bit Win32 style conversion, and the x86 build output mapping.
+- Prevent a hidden OSD from becoming visible during a DPI notification.
+
+### Compatibility
+
+- Windows x64 and x86 portable packages include the normal executable and optional fullscreen host.
+- RTX HDR behavior can still depend on the game, driver and presentation mode; the separate fullscreen host has not been verified to preserve it in every case.
+- The standalone DirectComposition probe remains experimental and is not included in the stable downloads.
+
 ## 1.2.2.3
 
 ### Improved

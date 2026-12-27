@@ -333,7 +333,10 @@ public static class VoicemeeterApiClient
             RuntimeStateTrace.Write($"GetVoicemeeterType recovered after {m_recoveryPolicy.LastRecoveredHealthFailureCount} failure(s)");
         }
 
-        IsIdling = false;
+        // A healthy connection does not mean the user has unpaused the OSD.
+        // Keep the idle interval while paused instead of reprogramming the
+        // timer and writing transition logs twice per health check.
+        IsIdling = !IsHandlingParams;
         if (!m_isTypeChanging)
         {
             ProgramType = actualType;
