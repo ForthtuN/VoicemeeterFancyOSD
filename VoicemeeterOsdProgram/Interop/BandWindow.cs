@@ -379,6 +379,8 @@ public partial class BandWindow : ContentControl, IWndProcObject
         OnSourceCreated();
 
         hookManager.OnHwndCreated(hWnd);
+        // Diagnostic opt-in: keep the actual WPF OSD, but remove the layered render surface.
+        bool opaqueProbe = Environment.GetEnvironmentVariable("FANCYOSD_OPAQUE_PROBE") == "1";
         HwndSourceParameters param = new()
         {
             // Keep the render HWND genuinely hidden until BandWindow.Show().
@@ -389,14 +391,14 @@ public partial class BandWindow : ContentControl, IWndProcObject
                 (TopMost ? ExtendedWindowStyles.WS_EX_TOPMOST : 0) |
                 (IsClickThrough ? ExtendedWindowStyles.WS_EX_TRANSPARENT : 0)),
             ParentWindow = hWnd,
-            UsesPerPixelTransparency = true
+            UsesPerPixelTransparency = !opaqueProbe
         };
         hwndSource = new(param)
         {
             SizeToContent = SizeToContent.WidthAndHeight,
             RootVisual = this
         };
-        hwndSource.CompositionTarget.BackgroundColor = Colors.Transparent;
+        hwndSource.CompositionTarget.BackgroundColor = opaqueProbe ? Colors.Black : Colors.Transparent;
         hwndSource.ContentRendered += HwndSource_ContentRendered;
         UpdateWindow(hWnd);
         //Force update because it may not be triggered on ContentRendered event
