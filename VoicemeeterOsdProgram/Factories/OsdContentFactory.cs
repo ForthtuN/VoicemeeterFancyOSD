@@ -107,10 +107,12 @@ public static partial class OsdContentFactory
 
             MakeLabelParam(strip, stripIndex, $"VirtIn{i + 1}", StripType.Input);
             MakeFaderParam(strip, stripIndex, StripType.Input);
-            MakeLimiterParam(strip, stripIndex);
+            if (m_vmProperties.type != VoicemeeterType.Standard)
+                MakeLimiterParam(strip, stripIndex);
 
             InitChildElement(strip, strip.FaderCont, StripElements.Fader);
-            InitChildElement(strip, strip.LimiterCont, StripElements.Limiter);
+            if (strip.LimiterCont.VmParameter is not null)
+                InitChildElement(strip, strip.LimiterCont, StripElements.Limiter);
 
             osd.MainContent.Children.Add(strip);
         }
@@ -124,10 +126,12 @@ public static partial class OsdContentFactory
 
             MakeLabelParam(strip, i, $"HardIn{i + 1}", StripType.Input);
             MakeFaderParam(strip, i, StripType.Input);
-            MakeLimiterParam(strip, i);
+            if (m_vmProperties.type != VoicemeeterType.Standard)
+                MakeLimiterParam(strip, i);
 
             InitChildElement(strip, strip.FaderCont, StripElements.Fader);
-            InitChildElement(strip, strip.LimiterCont, StripElements.Limiter);
+            if (strip.LimiterCont.VmParameter is not null)
+                InitChildElement(strip, strip.LimiterCont, StripElements.Limiter);
 
             osd.MainContent.Children.Add(strip);
         }
@@ -141,9 +145,12 @@ public static partial class OsdContentFactory
         MakeButtonParam(BtnType.Mono, StripType.Output, btn, stripIndex);
         strip.ControlBtnsContainer.Children.Add(btn);
 
-        btn = StripButtonFactory.GetEqOn(strip);
-        MakeButtonParam(BtnType.EqOn, StripType.Output, btn, stripIndex);
-        strip.ControlBtnsContainer.Children.Add(btn);
+        if (m_vmProperties.type != VoicemeeterType.Standard)
+        {
+            btn = StripButtonFactory.GetEqOn(strip);
+            MakeButtonParam(BtnType.EqOn, StripType.Output, btn, stripIndex);
+            strip.ControlBtnsContainer.Children.Add(btn);
+        }
 
         btn = StripButtonFactory.GetMute(strip);
         MakeButtonParam(BtnType.Mute, StripType.Output, btn, stripIndex);

@@ -63,7 +63,7 @@
         </TabItem>
         
         <TabItem Header="Options" IsSelected="True">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition/>

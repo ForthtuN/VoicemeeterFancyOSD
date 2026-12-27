@@ -32,10 +32,7 @@ public class ScreenProvider
         {
             var screens = Screen.AllScreens.ToArray();
             m_mainScreenIndex = value;
-            if (value < screens.Length)
-            {
-                MainScreen = screens[value];
-            }
+            MainScreen = value < screens.Length ? screens[value] : Screen.PrimaryScreen;
         }
     }
 

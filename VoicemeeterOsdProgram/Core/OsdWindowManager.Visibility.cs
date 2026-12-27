@@ -59,7 +59,7 @@ partial class OsdWindowManager
         {
             strip.FaderCont.Visibility = Visibility.Visible;
         }
-        if (strip.LimiterCont.IsAlwaysVisible())
+        if (strip.LimiterCont.VmParameter is not null && strip.LimiterCont.IsAlwaysVisible())
         {
             strip.LimiterCont.Visibility = Visibility.Visible;
         }
@@ -74,7 +74,7 @@ partial class OsdWindowManager
         {
             strip.Visibility = vis;
             strip.FaderCont.Visibility = vis;
-            strip.LimiterCont.Visibility = vis;
+            strip.LimiterCont.Visibility = strip.LimiterCont.VmParameter is null ? Visibility.Collapsed : vis;
             foreach (ButtonContainer btnCont in strip.BusBtnsContainer.Children)
             {
                 btnCont.Visibility = vis;

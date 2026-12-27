@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Globalization;
 using System.IO;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -10,7 +9,6 @@ namespace VoicemeeterOsdProgram.UiControls.Helpers;
 public class WindowPersistence : IDisposable
 {
     private readonly Window m_window;
-    private FileStream m_fs;
     private readonly string m_winSettingPath;
 
     private bool m_disposed = false;
@@ -27,8 +25,7 @@ public class WindowPersistence : IDisposable
 
     public bool TryReadWindowSettings()
     {
-        if (!Monitor.TryEnter(this)) return false;
-
+        if (m_disposed) return false;
         try
         {
             ReadWindowSettings();
@@ -37,63 +34,30 @@ public class WindowPersistence : IDisposable
         catch (Exception e)
         {
             logger?.LogError($"Error reading '{m_window.Title}' Window size {e}");
+            return false;
         }
-        Monitor.Exit(this);
-        return false;
     }
 
     public bool TrySaveWindowSettings()
     {
-        bool result = false;
-        if (!Monitor.TryEnter(this)) return false;
-
+        if (m_disposed) return false;
         try
         {
             WriteWindowSettings();
-            result = true;
-        }
-        catch (Exception e)
-        {
-            logger?.LogError($"Error saving '{m_window.Title}' Window size {e}");
-        }
-        Monitor.Exit(this);
-        return result;
-    }
-
-    public async Task<bool> TryReadWindowSettingsAsync()
-    {
-        if (!Monitor.TryEnter(this)) return false;
-
-        try
-        {
-            await ReadWindowSettingsAsync();
             return true;
         }
         catch (Exception e)
         {
-            logger?.LogError($"Error reading '{m_window.Title}' Window size {e}");
-        }
-        Monitor.Exit(this);
-        return false;
-    }
-
-    public async Task<bool> TrySaveWindowSettingsAsync()
-    {
-        bool result = false;
-        if (!Monitor.TryEnter(this)) return false;
-
-        try
-        {
-            await WriteWindowSettingsAsync();
-            result = true;
-        }
-        catch (Exception e)
-        {
             logger?.LogError($"Error saving '{m_window.Title}' Window size {e}");
+            return false;
         }
-        Monitor.Exit(this);
-        return result;
     }
+
+    // These operations are called on the window's dispatcher. The settings file
+    // is at most 512 bytes; keeping them synchronous avoids shared streams and
+    // a reentrant monitor held across awaits (including the close-time save).
+    public Task<bool> TryReadWindowSettingsAsync() => Task.FromResult(TryReadWindowSettings());
+    public Task<bool> TrySaveWindowSettingsAsync() => Task.FromResult(TrySaveWindowSettings());
 
     private bool IsValidSettingsFile()
     {
@@ -101,15 +65,6 @@ public class WindowPersistence : IDisposable
         if ((new FileInfo(m_winSettingPath).Length) > MaxFileSize) throw new ArgumentException($"{m_winSettingPath} file is too big");
 
         return true;
-    }
-
-    private async Task ReadWindowSettingsAsync()
-    {
-        if (!IsValidSettingsFile()) return;
-
-        using StreamReader sr = new(m_winSettingPath);
-        using StringReader strR = new(await sr.ReadToEndAsync());
-        ReadData(strR);
     }
 
     private void ReadWindowSettings()
@@ -121,26 +76,7 @@ public class WindowPersistence : IDisposable
         ReadData(strR);
     }
 
-    private StreamWriter GetWriteStream()
-    {
-        m_fs ??= new(m_winSettingPath, FileMode.OpenOrCreate, FileAccess.Write);
-        m_fs.SetLength(0);
-        return new StreamWriter(m_fs, leaveOpen: true);
-    }
-
-    private async Task WriteWindowSettingsAsync()
-    {
-        await using StreamWriter sw = GetWriteStream();
-        await sw.WriteAsync(GetData());
-        await sw.FlushAsync();
-    }
-
-    private void WriteWindowSettings()
-    {
-        using StreamWriter sw = GetWriteStream();
-        sw.Write(GetData());
-        sw.Flush();
-    }
+    private void WriteWindowSettings() => File.WriteAllText(m_winSettingPath, GetData());
 
     private void ReadData(StringReader data)
     {
@@ -187,7 +123,6 @@ public class WindowPersistence : IDisposable
     {
         if (m_disposed) return;
 
-        m_fs?.Dispose();
         m_disposed = true;
     }
 }

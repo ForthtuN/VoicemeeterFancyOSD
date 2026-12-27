@@ -72,7 +72,7 @@ jobs:
         run: msbuild VoicemeeterFancyOsd.sln /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /m
 
       - name: Build isolated HDR probe
-        if: github.ref_name == 'fix/hdr-overlay-probe'
+        if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed'
         shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
@@ -83,7 +83,7 @@ jobs:
           copy HdrProbe\README.md x64\Release\HDRProbe\README.md || exit /b 1
 
       - name: Attempt hidden DirectComposition self-check
-        if: github.ref_name == 'fix/hdr-overlay-probe'
+        if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed'
         shell: pwsh
         run: |
           $p = Start-Process -FilePath "$PWD\x64\Release\HDRProbe\HdrProbe.exe" -ArgumentList '--self-check' -WorkingDirectory "$PWD\x64\Release\HDRProbe" -Wait -PassThru

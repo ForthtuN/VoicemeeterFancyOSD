@@ -47,16 +47,25 @@ public static class AppLifeManager
 
     public static void CloseDuplicates()
     {
-        DirectoryInfo programDir = new(AppDomain.CurrentDomain.BaseDirectory);
-        // iterating over all exe files because program can be launched by multiple executables
-        foreach (var exeFile in programDir.GetFiles("*.exe"))
+        foreach (var executable in new[] { "VoicemeeterFancyOsd.exe", "VoicemeeterFancyOsdHost.exe" })
         {
-            string programName = Path.GetFileNameWithoutExtension(exeFile.Name);
-            var procs = Process.GetProcessesByName(programName);
-            RequestKillDuplicateProcesses(procs);
-            foreach (var p in procs)
+            var expected = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, executable));
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)))
             {
-                p.Dispose();
+                using (p)
+                {
+                    if (p.Id == Environment.ProcessId) continue;
+                    try
+                    {
+                        // Never send WM_CLOSE to a same-named process in another installation.
+                        var actual = p.MainModule?.FileName;
+                        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase)) continue;
+                        p.RequestKill();
+                        p.WaitForExit(1000);
+                    }
+                    catch (System.ComponentModel.Win32Exception) { }
+                    catch (InvalidOperationException) { }
+                }
             }
         }
     }
@@ -90,17 +99,6 @@ public static class AppLifeManager
             }
         }
         catch { }
-    }
-
-    private static void RequestKillDuplicateProcesses(Process[] procs)
-    {
-        foreach (var p in procs)
-        {
-            if (Environment.ProcessId == p.Id) continue;
-
-            p.RequestKill();
-            p.WaitForExit(1000);
-        }
     }
 
     private static async Task PipeServerLoop(CancellationToken ct = default)

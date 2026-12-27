@@ -27,30 +27,31 @@ public class ListBoxSelectedKeysAttachedProperty
     {
         var lb = (ListBox)d;
         lb.SelectionChanged -= OnSelectionChangedKeys;
-        lb.SelectionChanged += OnSelectionChangedKeys;
-
-        var source = lb.Items.SourceCollection;
-        if (source is not null)
+        try
         {
+            lb.SelectedItems.Clear();
+            if (e.NewValue is not IEnumerable newVals) return;
+
+            var source = lb.Items.SourceCollection;
+            if (source is null) return;
+
             Dictionary<object, object> sourceDict = new();
             foreach (var item in source)
             {
-                var key = item.GetType().GetProperty("Key")?.GetValue(item);
-                if (key is null) continue;
-
-                sourceDict.Add(key, item);
+                var key = item?.GetType().GetProperty("Key")?.GetValue(item);
+                if (key is not null) sourceDict.TryAdd(key, item);
             }
 
-            if (e.NewValue is IEnumerable newVals)
+            foreach (var key in newVals)
             {
-                foreach (var item in newVals)
-                {
-                    if (!sourceDict.ContainsKey(item)) continue;
-
-                    var selItem = sourceDict[item];
-                    lb.SelectedItems.Add(selItem);
-                }
+                if (key is not null && sourceDict.TryGetValue(key, out var item))
+                    lb.SelectedItems.Add(item);
             }
+        }
+        finally
+        {
+            // Updating the view from the model must not feed back part of a selection.
+            lb.SelectionChanged += OnSelectionChangedKeys;
         }
     }
 
@@ -69,6 +70,6 @@ public class ListBoxSelectedKeysAttachedProperty
                 modelSelectedItems.Add(key);
             }
         }
-        SetSelectedKeys(listbox, modelSelectedItems);
+        listbox.SetCurrentValue(SelectedKeysProperty, modelSelectedItems);
     }
 }

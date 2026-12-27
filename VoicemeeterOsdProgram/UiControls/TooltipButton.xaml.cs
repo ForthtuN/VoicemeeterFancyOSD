@@ -22,6 +22,7 @@ namespace VoicemeeterOsdProgram.UiControls;
 public partial class TooltipButton : UserControl
 {
     private bool m_isOpenedByHover;
+    private int m_hoverGeneration;
     private PeriodicTimerExt m_hoverTimer = new(TimeSpan.FromSeconds(0.4));
 
     public static readonly DependencyProperty IsOpenProperty = DependencyProperty.Register(
@@ -35,6 +36,7 @@ public partial class TooltipButton : UserControl
             if (!value)
             {
                 m_isOpenedByHover = false;
+                ++m_hoverGeneration;
                 m_hoverTimer.Stop();
             }
             SetValue(IsOpenProperty, value);
@@ -46,7 +48,7 @@ public partial class TooltipButton : UserControl
         MouseLeave += (_, _) => OnLeave();
         MouseEnter += (_, _) => OnEnter();
         MouseMove += OnMove;
-        Unloaded += (_, _) => m_hoverTimer.Stop();
+        Unloaded += (_, _) => OnLeave();
         InitializeComponent();
     }
 
@@ -65,6 +67,8 @@ public partial class TooltipButton : UserControl
 
     private void OnLeave()
     {
+        ++m_hoverGeneration;
+        m_hoverTimer.Stop();
         if (m_isOpenedByHover)
         {
             IsOpen = false;
@@ -73,12 +77,13 @@ public partial class TooltipButton : UserControl
 
     private async void OnEnter()
     {
-        m_hoverTimer.Start();
+        var generation = ++m_hoverGeneration;
         if (IsOpen) return;
+        m_hoverTimer.Start();
 
         if (await m_hoverTimer.WaitForNextTickAsync())
         {
-            if (IsOpen) return;
+            if (generation != m_hoverGeneration || !IsLoaded || !IsMouseOver || IsOpen) return;
 
             m_isOpenedByHover = true;
             IsOpen = true;

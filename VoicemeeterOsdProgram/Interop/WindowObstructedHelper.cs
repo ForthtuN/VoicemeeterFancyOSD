@@ -43,10 +43,12 @@ public static class WindowObstructedHelper
 
     private static bool IsRectInScreen(RECT r)
     {
+        if (r.Right <= r.Left || r.Bottom <= r.Top) return false;
+        // Win32 rectangles have exclusive right and bottom edges.
         POINTSTRUCT lt = new(r.Left, r.Top);
-        POINTSTRUCT rt = new(r.Right, r.Top);
-        POINTSTRUCT rb = new(r.Right, r.Bottom);
-        POINTSTRUCT lb = new(r.Left, r.Bottom);
+        POINTSTRUCT rt = new(r.Right - 1, r.Top);
+        POINTSTRUCT rb = new(r.Right - 1, r.Bottom - 1);
+        POINTSTRUCT lb = new(r.Left, r.Bottom - 1);
         return (MonitorFromPoint(lt) != IntPtr.Zero) && 
             (MonitorFromPoint(rt) != IntPtr.Zero) &&
             (MonitorFromPoint(rb) != IntPtr.Zero) && 

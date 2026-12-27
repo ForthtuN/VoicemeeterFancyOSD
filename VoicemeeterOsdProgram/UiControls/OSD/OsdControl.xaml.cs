@@ -15,7 +15,7 @@ public partial class OsdControl : UserControl
     {
         InitializeComponent();
         MainContent.SizeChanged += OnSizeChange;
-        LayoutUpdated += OnLayoutUpdate;
+        // Viewbox already scales constrained content down without changing the configured scale.
         
     }
 
@@ -118,12 +118,4 @@ public partial class OsdControl : UserControl
         }
     }
 
-    private void OnLayoutUpdate(object sender, System.EventArgs e)
-    {
-        var scale = GetContentScaleX();
-        if (scale < 1)
-        {
-            Scale *= System.Math.Sqrt(scale);
-        }
-    }
 }

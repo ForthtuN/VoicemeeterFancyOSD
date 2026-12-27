@@ -31,6 +31,7 @@ public static class OptionsStorage
     private static bool m_isWatcherEnabled;
     private static bool m_isWatcherPaused;
     private static bool m_isInit = false;
+    private static bool m_canSaveConfig;
     private static Dispatcher m_disp;
     private static Dictionary<string, OptionsBase> m_sectionsOptions;
 
@@ -165,7 +166,7 @@ public static class OptionsStorage
     {
         m_logger?.Log("Writing config...");
         bool result = false;
-        if (!m_isInit) return result;
+        if (!m_isInit || !m_canSaveConfig) return result;
 
         IsWatcherPaused = true;
         try
@@ -190,7 +191,7 @@ public static class OptionsStorage
     {
         m_logger?.Log("Writing config...");
         bool result = false;
-        if (!m_isInit) return result;
+        if (!m_isInit || !m_canSaveConfig) return result;
 
         IsWatcherPaused = true;
         try
@@ -218,6 +219,7 @@ public static class OptionsStorage
         bool result = false;
         if (!m_isInit) return result;
 
+        m_canSaveConfig = false;
         IsWatcherPaused = false;
         try
         {
@@ -236,7 +238,14 @@ public static class OptionsStorage
             IniDataToOptions(data, Logger, nameof(Logger));
 
             result = true;
+            m_canSaveConfig = true;
             m_logger?.Log("Reading config: OK");
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Missing config: only this case permits creation of defaults.
+            m_canSaveConfig = true;
+            m_logger?.Log("Config file missing");
         }
         catch (Exception e)
         {
@@ -244,7 +253,7 @@ public static class OptionsStorage
         }
         finally
         {
-            IsWatcherPaused = true;
+            IsWatcherPaused = false;
         }
         return result;
     }
@@ -313,7 +322,7 @@ public static class OptionsStorage
     private static async Task ValidateConfigFileAsync()
     {
         _ = await TryReadAsync();
-        _ = await TrySaveAsync();
+        if (m_canSaveConfig) _ = await TrySaveAsync();
         m_isInit = true;
     }
 

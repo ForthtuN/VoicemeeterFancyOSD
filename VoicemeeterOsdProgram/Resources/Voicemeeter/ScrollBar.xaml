@@ -83,7 +83,10 @@
     </Style>
 
     <Style x:Key="VmScrollBarStyle" TargetType="{x:Type ScrollBar}">
-        <Setter Property="Template">
+        <!-- Only vertical bars use this vertical template. Horizontal bars use the WPF theme. -->
+        <Style.Triggers>
+          <Trigger Property="Orientation" Value="Vertical">
+            <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ScrollBar}">
                     <Grid x:Name="Bg" SnapsToDevicePixels="true">
@@ -154,6 +157,8 @@
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
-        </Setter>
+            </Setter>
+          </Trigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>

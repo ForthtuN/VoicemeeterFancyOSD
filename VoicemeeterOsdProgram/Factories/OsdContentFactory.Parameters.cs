@@ -56,7 +56,8 @@ partial class OsdContentFactory
                 btnContainer.Btn.State = 0;
                 btnContainer.VmParameter?.Write(0);
             }
-            btn.State = ++oldVal;
+            // OutlineTglBtn has already advanced State before this handler.
+            btn.State = oldVal;
         };
 
         return p;

@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Globalization;
-using System.Text;
 using System.Windows.Data;
 
 namespace VoicemeeterOsdProgram.UiControls.Converters;
@@ -25,28 +24,14 @@ internal class UintToStringConverter : IValueConverter
 
         if (value is not string str) throw new InvalidOperationException("Value is not a string");
 
-        str = FilterCharacters(str);
         if (uint.TryParse(str, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, culture, out uint number))
         {
             return number;
         }
         else
         {
-            return 0;
+            return Binding.DoNothing;
         }
     }
 
-    private string FilterCharacters(string str)
-    {
-        StringBuilder inSb = new(str);
-        StringBuilder outSb = new();
-        for (int i = 0; i < inSb.Length; i++)
-        {
-            var ch = inSb[i];
-            if (char.IsWhiteSpace(ch)) continue;
-
-            outSb.Append(ch);
-        }
-        return outSb.ToString();
-    }
 }

@@ -24,9 +24,10 @@ public partial class App : Application
 
     async void OnAppStartup(object sender, StartupEventArgs e)
     {
-        var optionsTask = OptionsStorage.InitAsync();
+        // Install the default and subscribe before reading saved options.
         OptionsStorage.Program.RenderMode = RenderOptions.ProcessRenderMode;
         OptionsStorage.Program.RenderModeChanged += (_, val) => RenderOptions.ProcessRenderMode = val;
+        var optionsTask = OptionsStorage.InitAsync();
 
         VoicemeeterApiClient.PoolingRate = OptionsStorage.Voicemeeter.ApiPollingRate;
         OptionsStorage.Voicemeeter.ApiPollingRateChanged += (_, val) => VoicemeeterApiClient.PoolingRate = val;

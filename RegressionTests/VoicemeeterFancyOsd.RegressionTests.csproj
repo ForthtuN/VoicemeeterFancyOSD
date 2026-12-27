@@ -5,6 +5,7 @@
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,5 +21,12 @@
     <Compile Include="..\VoicemeeterOsdProgram\Helpers\Logger.cs" Link="Product\Logger.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Helpers\ZipFileExtensions.cs" Link="Product\ZipFileExtensions.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Updater\UpdaterFileInstaller.cs" Link="Product\UpdaterFileInstaller.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\Options\OptionsBase.cs" Link="Product\OptionsBase.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\Options\OsdOptionsBase.cs" Link="Product\OsdOptionsBase.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\Options\OsdOptions.cs" Link="Product\OsdOptions.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\Types\Enums.cs" Link="Product\Enums.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\UiControls\Converters\UintToStringConverter.cs" Link="Product\UintToStringConverter.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\UiControls\Helpers\WindowPersistence.cs" Link="Product\WindowPersistence.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\UiControls\Helpers\ListBoxSelectedKeysAttachedProperty.cs" Link="Product\ListBoxSelectedKeysAttachedProperty.cs" />
   </ItemGroup>
 </Project>

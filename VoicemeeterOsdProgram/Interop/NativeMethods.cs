@@ -828,8 +828,8 @@ public static partial class NativeMethods
         var exstyle = (long)GetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_EXSTYLE);
         style |= aws; style &= ~rws;
         exstyle |= awsex; exstyle &= ~rwsex;
-        SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_STYLE, new(style));
-        SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_EXSTYLE, new(exstyle));
+        SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_STYLE, new IntPtr(unchecked((int)style)));
+        SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_EXSTYLE, new IntPtr(unchecked((int)exstyle)));
     }
 
     internal static IntPtr GetWindowLongPtrChecked(IntPtr hWnd, int nIndex)

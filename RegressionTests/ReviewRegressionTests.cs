@@ -1,0 +1,107 @@
+using System.IO;
+using System.Threading;
+using System.Globalization;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using VoicemeeterOsdProgram.Options;
+using VoicemeeterOsdProgram.UiControls.Converters;
+using VoicemeeterOsdProgram.UiControls.Helpers;
+using Xunit;
+
+namespace RegressionTests;
+
+public class ReviewRegressionTests
+{
+    [Fact]
+    public void NanConfigValuesKeepExistingFiniteOptions()
+    {
+        var o = new OsdOptions();
+        o.Scale = 1.5;
+        o.BackgroundOpacity = 0.6;
+        o.BorderThickness = 2;
+        Assert.True(o.TryParseFrom(nameof(o.Scale), "NaN"));
+        Assert.True(o.TryParseFrom(nameof(o.BackgroundOpacity), "NaN"));
+        Assert.True(o.TryParseFrom(nameof(o.BorderThickness), "NaN"));
+        Assert.Equal(1.5, o.Scale);
+        Assert.Equal(0.6, o.BackgroundOpacity);
+        Assert.Equal(2, o.BorderThickness);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("4294967296")]
+    [InlineData("1 2")]
+    public void InvalidUintInputDoesNotReplaceCurrentLimit(string value)
+    {
+        var converter = new UintToStringConverter();
+        Assert.Same(Binding.DoNothing, converter.ConvertBack(value, typeof(uint), null, CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData("0", 0u)]
+    [InlineData("42", 42u)]
+    public void ValidUintInputStillWorks(string value, uint expected)
+    {
+        var converter = new UintToStringConverter();
+        Assert.Equal(expected, Assert.IsType<uint>(converter.ConvertBack(value, typeof(uint), null, CultureInfo.InvariantCulture)));
+    }
+
+    [Fact]
+    public void ReplacingModelSelectionWithEmptyClearsView()
+    {
+        OnSta(() =>
+        {
+            var list = new ListBox { SelectionMode = SelectionMode.Multiple };
+            list.ItemsSource = new[] { new KeyValuePair<int, string>(1, "One"), new KeyValuePair<int, string>(2, "Two") };
+            ListBoxSelectedKeysAttachedProperty.SetSelectedKeys(list, new object[] { 1, 2 });
+            Assert.Equal(2, list.SelectedItems.Count);
+            var empty = Array.Empty<object>();
+            ListBoxSelectedKeysAttachedProperty.SetSelectedKeys(list, empty);
+            Assert.Empty(list.SelectedItems);
+            Assert.Same(empty, ListBoxSelectedKeysAttachedProperty.GetSelectedKeys(list));
+        });
+    }
+
+    [Fact]
+    public void SuccessiveWindowSavesAndReadsReleasePersistenceState()
+    {
+        OnSta(() =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var window = new Window { Left = 25, Top = 30, Width = 320, Height = 200 };
+                using var persist = new WindowPersistence(window, path);
+                Assert.True(persist.TrySaveWindowSettingsAsync().GetAwaiter().GetResult());
+                window.Left = 55;
+                Assert.True(persist.TrySaveWindowSettings());
+                Assert.True(persist.TryReadWindowSettingsAsync().GetAwaiter().GetResult());
+                Assert.Equal(55, window.Left);
+                window.Left = 66;
+                Assert.True(persist.TrySaveWindowSettingsAsync().GetAwaiter().GetResult());
+                Assert.Equal("66", File.ReadAllLines(path)[1]);
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        });
+    }
+
+    private static void OnSta(Action action)
+    {
+        ExceptionDispatchInfo failure = null;
+        var thread = new Thread(() =>
+        {
+            try { action(); }
+            catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        failure?.Throw();
+    }
+}

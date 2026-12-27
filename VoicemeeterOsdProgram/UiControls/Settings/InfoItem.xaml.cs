@@ -21,11 +21,17 @@ namespace VoicemeeterOsdProgram.UiControls.Settings;
 /// </summary>
 public partial class InfoItem : UserControl
 {
+    private VoicemeeterInfoViewModel m_vm;
+
     public InfoItem()
     {
-        VoicemeeterInfoViewModel vm = new();
-        DataContext = vm;
-        Unloaded += (_, _) => vm.Dispose();
         InitializeComponent();
+        Loaded += (_, _) => DataContext = m_vm ??= new VoicemeeterInfoViewModel();
+        Unloaded += (_, _) =>
+        {
+            m_vm?.Dispose();
+            m_vm = null;
+            DataContext = null;
+        };
     }
 }

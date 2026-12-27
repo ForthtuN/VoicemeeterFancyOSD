@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Interop;
+using TopmostApp.Interop;
 using VoicemeeterOsdProgram.Options;
 using VoicemeeterOsdProgram.UiControls.Helpers;
 using WpfScreenHelper;
@@ -41,39 +43,42 @@ public partial class SettingsWindow : Window
 
     private void MoveToWorkingArea()
     {
-        var right = Left + ActualWidth;
-        var bottom = Top - ActualHeight;
-        var allScreens = Screen.AllScreens;
-        bool isLtOnScreen = !allScreens.All(s => !s.WorkingArea.Contains(new Point(Left, Top)));
-        bool isRtOnScreen = !allScreens.All(s => !s.WorkingArea.Contains(new Point(right, Top)));
-        bool isTitleBarOnScreen = isLtOnScreen && isRtOnScreen;
-        if (isTitleBarOnScreen) return;
-
-        List<Screen> screens = new(new[]
+        if (!IsLoaded)
         {
-            Screen.FromPoint(new Point(Left, Top)),
-            Screen.FromPoint(new Point(right, Top)),
-            Screen.FromPoint(new Point(right, bottom)),
-            Screen.FromPoint(new Point(Left, bottom))
-        });
-        var screenWithMostCorners = screens.GroupBy(s => s).OrderByDescending(g => g.Count()).First().Key;
-        Left = screenWithMostCorners.WorkingArea.Left;
-        Top = screenWithMostCorners.WorkingArea.Top;
-    }
-
-    private void Center()
-    {
-        var screen = Screen.FromPoint(new Point(Left, Top));
-        var h = screen.WorkingArea.Height;
-        var w = screen.WorkingArea.Width;
-        UpdateLayout();
-        if ((ActualHeight > h) || (ActualWidth > w))
-        {
-            WindowState = WindowState.Maximized;
+            RoutedEventHandler onLoaded = null;
+            onLoaded = (_, _) =>
+            {
+                Loaded -= onLoaded;
+                MoveToWorkingArea();
+            };
+            Loaded += onLoaded;
             return;
         }
-        Left = (w - ActualWidth) / 2;
-        Top = (h - ActualHeight) / 2;
+
+        if (WindowState != WindowState.Normal) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !NativeMethods.GetWindowRect(hwnd, out var rect)) return;
+
+        // Work in physical screen coordinates from Win32 so mixed DPI cannot
+        // make a restored logical position accidentally appear on-screen.
+        var leftTop = new Point(rect.Left, rect.Top);
+        var rightTop = new Point(rect.Right - 1, rect.Top);
+        var allScreens = Screen.AllScreens.ToArray();
+        if (allScreens.Any(s => s.WorkingArea.Contains(leftTop)) &&
+            allScreens.Any(s => s.WorkingArea.Contains(rightTop))) return;
+
+        var corners = new[]
+        {
+            leftTop,
+            rightTop,
+            new Point(rect.Right - 1, rect.Bottom - 1),
+            new Point(rect.Left, rect.Bottom - 1)
+        };
+        var chosen = corners.Select(Screen.FromPoint).GroupBy(s => s)
+            .OrderByDescending(g => g.Count()).First().Key;
+        var area = chosen.WorkingArea;
+        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, (int)area.Left, (int)area.Top,
+            0, 0, SWP.NOSIZE | SWP.NOZORDER | SWP.NOACTIVATE);
     }
 
     private async void OnSizeChanged(object sender, SizeChangedEventArgs e)

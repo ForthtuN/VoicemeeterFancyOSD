@@ -40,6 +40,7 @@ public class OsdOptions : OsdOptionsBase
         get => m_scale;
         set
         {
+            if (double.IsNaN(value)) return;
             const double min = 0.5;
             const double max = 2;
             if (value < min)
@@ -67,6 +68,7 @@ public class OsdOptions : OsdOptionsBase
         get => m_backgroundOpacity;
         set
         {
+            if (double.IsNaN(value)) return;
             if (value < 0)
             {
                 value = 0;
@@ -85,6 +87,7 @@ public class OsdOptions : OsdOptionsBase
         get => m_borderThickness;
         set
         {
+            if (double.IsNaN(value)) return;
             if (value < 0)
             {
                 value = 0;

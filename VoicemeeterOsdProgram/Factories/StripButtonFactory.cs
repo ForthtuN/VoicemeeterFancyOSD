@@ -68,6 +68,7 @@ public static class StripButtonFactory
     public static ButtonContainer GetSel(IOsdRootElement parent)
     {
         var btnCont = GetCommonBtnCont(parent);
+        OsdContentFactory.InitAnimatedElement(btnCont);
         var btn = btnCont.Btn;
         btn.Style = (Style)btnCont.Resources["SelBtnStyle"];
         return btnCont;
