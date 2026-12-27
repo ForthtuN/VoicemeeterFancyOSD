@@ -44,6 +44,8 @@ public partial class BandWindow : ContentControl, IWndProcObject
     private WndProcHookManager hookManager;
     private bool _isSizeChanging;
     private bool _isVisibilityChanging;
+    private bool _isRenderSourceInvalidated;
+    private string _renderSourceInvalidationReason;
 
     #region Properties
 
@@ -379,6 +381,26 @@ public partial class BandWindow : ContentControl, IWndProcObject
         OnSourceCreated();
 
         hookManager.OnHwndCreated(hWnd);
+        CreateRenderSource(hWnd);
+        HasSourceCreated = true;
+    }
+
+    private void CreateRenderSource(IntPtr ownerHwnd)
+    {
+        if (hwndSource != null)
+        {
+            hwndSource.ContentRendered -= HwndSource_ContentRendered;
+            try
+            {
+                hwndSource.Dispose();
+            }
+            catch
+            {
+                // The native render HWND may already have been destroyed.
+            }
+            hwndSource = null;
+        }
+
         // Diagnostic opt-in: keep the actual WPF OSD, but remove the layered render surface.
         bool opaqueProbe = Environment.GetEnvironmentVariable("FANCYOSD_OPAQUE_PROBE") == "1";
         HwndSourceParameters param = new()
@@ -390,7 +412,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
             ExtendedWindowStyle = (int)((Activatable ? 0 : ExtendedWindowStyles.WS_EX_NOACTIVATE) |
                 (TopMost ? ExtendedWindowStyles.WS_EX_TOPMOST : 0) |
                 (IsClickThrough ? ExtendedWindowStyles.WS_EX_TRANSPARENT : 0)),
-            ParentWindow = hWnd,
+            ParentWindow = ownerHwnd,
             UsesPerPixelTransparency = !opaqueProbe
         };
         hwndSource = new(param)
@@ -400,10 +422,50 @@ public partial class BandWindow : ContentControl, IWndProcObject
         };
         hwndSource.CompositionTarget.BackgroundColor = opaqueProbe ? Colors.Black : Colors.Transparent;
         hwndSource.ContentRendered += HwndSource_ContentRendered;
-        UpdateWindow(hWnd);
-        //Force update because it may not be triggered on ContentRendered event
-        UpdateDpiScale(GetDpiForWindow(Handle) / 96.0);
-        HasSourceCreated = true;
+        UpdateWindow(ownerHwnd);
+        // Force update because it may not be triggered on ContentRendered event.
+        UpdateDpiScale(GetDpiForWindow(ownerHwnd) / 96.0);
+    }
+
+    private void EnsureRenderSource()
+    {
+        IntPtr renderHwnd = hwndSource?.Handle ?? IntPtr.Zero;
+        if (!_isRenderSourceInvalidated && renderHwnd != IntPtr.Zero && IsWindow(renderHwnd))
+        {
+            return;
+        }
+
+        string reason = _isRenderSourceInvalidated
+            ? _renderSourceInvalidationReason ?? "render-source-invalidated"
+            : "native-render-hwnd-invalid";
+        IntPtr oldHandle = renderHwnd;
+        CreateRenderSource(Handle);
+        _isRenderSourceInvalidated = false;
+        _renderSourceInvalidationReason = null;
+        OnRenderSourceRecreated(oldHandle, hwndSource?.Handle ?? IntPtr.Zero, reason);
+    }
+
+    public void InvalidateRenderSource(string reason)
+    {
+        if (_isRenderSourceInvalidated)
+        {
+            return;
+        }
+
+        _isRenderSourceInvalidated = true;
+        _renderSourceInvalidationReason = string.IsNullOrWhiteSpace(reason) ? "unspecified" : reason;
+        OnRenderSourceInvalidated(_renderSourceInvalidationReason);
+    }
+
+    public void RecreateRenderSource(string reason)
+    {
+        InvalidateRenderSource(reason);
+        if (!HasSourceCreated || Handle == IntPtr.Zero || !IsWindow(Handle))
+        {
+            return;
+        }
+
+        EnsureRenderSource();
     }
 
     private void HwndSource_ContentRendered(object sender, EventArgs e)
@@ -436,6 +498,11 @@ public partial class BandWindow : ContentControl, IWndProcObject
 
             case WindowMessage.WM_MOVE:
                 RepositionHwndSource();
+                break;
+
+            case WindowMessage.WM_DISPLAYCHANGE:
+            case WindowMessage.WM_DWMCOMPOSITIONCHANGED:
+                InvalidateRenderSource(message.ToString());
                 break;
 
             default:
@@ -474,13 +541,14 @@ public partial class BandWindow : ContentControl, IWndProcObject
 
     private void HandleDpiChange(IntPtr wParam, IntPtr lParam)
     {
-        if (!HasSourceCreated)
+        if (!HasSourceCreated || hwndSource is null)
             return;
         // Send WM_DPICHANGED message manually to the HwndSource.
         // Because, it doesn't seem to work when the ZBandID is not ZBID_DESKTOP or ZBID_DEFAULT.
         SendMessage(hwndSource.Handle, WindowMessage.WM_DPICHANGED, wParam, lParam);
-        //ShowWindowAsync(hwndSource.Handle, ShowWindowCommands.Show);
-        ShowWindow(hwndSource.Handle, (int)ShowWindowCommands.Show);
+        // A DPI notification must not reveal a hidden OSD or activate it.
+        if (Visibility == Visibility.Visible && IsWindowVisible(Handle))
+            ShowWindow(hwndSource.Handle, (int)ShowWindowCommands.ShowNoActivate);
     }
 
     private void HandleWindowActivation(IntPtr wParam)
@@ -517,29 +585,35 @@ public partial class BandWindow : ContentControl, IWndProcObject
     {
         if (_isSizeChanging) return;
         _isSizeChanging = true;
-        double actualWidth = 0.0;
-        double actualHeight = 0.0;
-        if (sizeToContent)
+        try
         {
-            if (Content is UIElement content)
+            double actualWidth = 0.0;
+            double actualHeight = 0.0;
+            if (sizeToContent)
             {
-                actualWidth = content.RenderSize.Width;
-                actualHeight = content.RenderSize.Height;
+                if (Content is UIElement content)
+                {
+                    actualWidth = content.RenderSize.Width;
+                    actualHeight = content.RenderSize.Height;
+                }
             }
+            else
+            {
+                actualWidth = ActualWidth;
+                actualHeight = ActualHeight;
+            }
+            var width = (int)Math.Round(actualWidth * dpiScale);
+            var height = (int)Math.Round(actualHeight * dpiScale);
+            SetWindowPos(Handle, IntPtr.Zero, 0, 0,
+                width,
+                height,
+                SWP.NOZORDER | SWP.NOMOVE | SWP.NOACTIVATE);
+            UpdateWindow(Handle);
         }
-        else
+        finally
         {
-            actualWidth = ActualWidth;
-            actualHeight = ActualHeight;
+            _isSizeChanging = false;
         }
-        var width = (int)Math.Round(actualWidth * dpiScale);
-        var height = (int)Math.Round(actualHeight * dpiScale);
-        SetWindowPos(Handle, IntPtr.Zero, 0, 0,
-            width,
-            height,
-            SWP.NOZORDER | SWP.NOMOVE | SWP.NOACTIVATE);
-        UpdateWindow(Handle);
-        _isSizeChanging = false;
     }
 
     #endregion
@@ -590,6 +664,14 @@ public partial class BandWindow : ContentControl, IWndProcObject
         SourceCreated?.Invoke(this, EventArgs.Empty);
     }
 
+    protected virtual void OnRenderSourceInvalidated(string reason)
+    {
+    }
+
+    protected virtual void OnRenderSourceRecreated(IntPtr oldHandle, IntPtr newHandle, string reason)
+    {
+    }
+
     #endregion
 
     #region Public Methods
@@ -611,10 +693,17 @@ public partial class BandWindow : ContentControl, IWndProcObject
     public void Show()
     {
         if (!HasSourceCreated) CreateWindow();
+        EnsureRenderSource();
         if (_isVisibilityChanging) return;
         _isVisibilityChanging = true;
-        Visibility = Visibility.Visible;
-        _isVisibilityChanging = false;
+        try
+        {
+            Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            _isVisibilityChanging = false;
+        }
         if (TopMost)
         {
             SetWindowPos(Handle, new IntPtr(-1),
@@ -648,8 +737,14 @@ public partial class BandWindow : ContentControl, IWndProcObject
         //ShowWindowAsync(Handle, ShowWindowCommands.Hide);
         ShowWindow(Handle, (int)ShowWindowCommands.Hide);
         _isVisibilityChanging = true;
-        Visibility = Visibility.Hidden;
-        _isVisibilityChanging = false;
+        try
+        {
+            Visibility = Visibility.Hidden;
+        }
+        finally
+        {
+            _isVisibilityChanging = false;
+        }
     }
 
     #endregion

@@ -1,6 +1,7 @@
-﻿using AtgDev.Voicemeeter.Types;
+using AtgDev.Voicemeeter.Types;
 using System;
 using System.Windows;
+using VoicemeeterOsdProgram.Helpers;
 
 namespace VoicemeeterOsdProgram.Core;
 
@@ -11,15 +12,24 @@ partial class OsdWindowManager
         if (t == VoicemeeterType.None) return;
 
         m_isVmTypeChanging = true;
-        m_WaitForVmTypeTimer.Stop();
-        m_WaitForVmTypeTimer.Start();
+        try
+        {
+            m_WaitForVmTypeTimer.Stop();
+            m_WaitForVmTypeTimer.Start();
+        }
+        catch
+        {
+            m_isVmTypeChanging = false;
+            throw;
+        }
     }
 
     private static void OnVoicemeeterLoad(object sender, EventArgs e)
     {
         var dis = Application.Current.Dispatcher;
-        VoicemeeterApiClient.ProgramTypeChange += OnVoicemeeterTypeChange;
+        VoicemeeterApiClient.ProgramTypeChange += (_, type) => dis.Invoke(() => OnVoicemeeterTypeChange(null, type));
         VoicemeeterApiClient.NewParameters += (_, _) => dis.Invoke(UpdateOsd);
+        VoicemeeterApiClient.SessionRecovered += (_, type) => dis.Invoke(() => OnApiSessionRecovered(type));
         VoicemeeterApiClient.VoicemeeterTurnedOff += (_, _) => dis.Invoke(OnVoicemeeterTurnedOff);
         VoicemeeterApiClient.VoicemeeterTurnedOn += (_, _) => dis.Invoke(OnVoicemeeterTurnedOn);
 
@@ -33,11 +43,23 @@ partial class OsdWindowManager
         RefillOsd(type);
     }
 
+    private static void OnApiSessionRecovered(VoicemeeterType type)
+    {
+        RuntimeStateTrace.Write($"OSD rebuilding parameter bindings after API session recovery type={type}");
+        RefillOsd(type);
+    }
+
     private static void WaitForVmTypeTimerTick(object sender, EventArgs e)
     {
         m_WaitForVmTypeTimer.Stop();
-        RefillOsd(VoicemeeterApiClient.ProgramType);
-        m_isVmTypeChanging = false;
+        try
+        {
+            RefillOsd(VoicemeeterApiClient.ProgramType);
+        }
+        finally
+        {
+            m_isVmTypeChanging = false;
+        }
     }
 
     private static void WaitForVmTimerTick(object sender, EventArgs e)
@@ -50,18 +72,30 @@ partial class OsdWindowManager
     {
         // workaround to prevent showing bugged parameters after Voicemeeter launch
         m_isVmStarting = true;
-        m_WaitForVmStartedTimer.Stop();
-        m_WaitForVmStartedTimer.Start();
+        try
+        {
+            m_WaitForVmStartedTimer.Stop();
+            m_WaitForVmStartedTimer.Start();
+        }
+        catch
+        {
+            m_isVmStarting = false;
+            throw;
+        }
     }
 
     private static void OnVoicemeeterTurnedOff()
     {
         // workaround to prevent showing bugged parameters after Voicemeeter shut down
         m_changingOsdContent = true;
-
-        Hide(0);
-
-        m_changingOsdContent = false;
+        try
+        {
+            Hide(0);
+        }
+        finally
+        {
+            m_changingOsdContent = false;
+        }
     }
 
     private static void OnLateVmStart(object sender, EventArgs e)
@@ -74,12 +108,14 @@ partial class OsdWindowManager
     private static void OnMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
     {
         IsMouseEntered = true;
+        RuntimeStateTrace.Write("OSD mouse-entered=true");
         m_displayDurationTimer.Stop();
     }
 
     private static void OnMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
         IsMouseEntered = false;
+        RuntimeStateTrace.Write("OSD mouse-entered=false");
         if (IsShown)
         {
             ResetShowTimer();

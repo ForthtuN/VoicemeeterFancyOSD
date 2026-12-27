@@ -89,9 +89,11 @@ public class WindowPersistence : IDisposable
         var state = (WindowState)int.Parse(data.ReadLine(), c);
         m_window.Left = double.Parse(data.ReadLine(), c);
         m_window.Top = double.Parse(data.ReadLine(), c);
-        if (state == WindowState.Maximized)
+        // Older versions wrote 1 for maximized (the WPF enum uses 2).
+        // They never persisted the minimized state.
+        if (state is WindowState.Maximized or WindowState.Minimized)
         {
-            m_window.WindowState = state;
+            m_window.WindowState = WindowState.Maximized;
             return;
         }
         m_window.Width = double.Parse(data.ReadLine(), c);
@@ -105,12 +107,9 @@ public class WindowPersistence : IDisposable
         // Top
         // Width
         // Height
-        var state = m_window.WindowState switch
-        {
-            WindowState.Normal => 0,
-            WindowState.Maximized => 1,
-            _ => 0
-        };
+        var state = m_window.WindowState == WindowState.Maximized
+            ? (int)WindowState.Maximized
+            : (int)WindowState.Normal;
         string data = FormattableString.Invariant($"{state}\n{m_window.Left}\n{m_window.Top}");
         if (m_window.WindowState != WindowState.Maximized)
         {

@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Timers;
 using System.Windows;
+using VoicemeeterOsdProgram.Helpers;
 
 namespace VoicemeeterOsdProgram.Core;
 
@@ -37,6 +38,8 @@ public static class VoicemeeterApiClient
     private static int m_isPolling;
     private static int m_isExiting;
     private static long m_nextHealthCheckTickCount;
+    private static bool m_isHandlingParams = true;
+    private static readonly VoicemeeterRecoveryPolicy m_recoveryPolicy = new();
 
     private static Logger m_logger = Globals.Logger;
 
@@ -46,6 +49,7 @@ public static class VoicemeeterApiClient
         Application.Current.Exit += (_, _) => Exit();
 
         PoolingRate = Rate.Normal;
+        RuntimeStateTrace.Write("VoicemeeterApiClient created");
     }
 
     public static async Task InitAsync(int waitTime = 0)
@@ -73,7 +77,7 @@ public static class VoicemeeterApiClient
 
     public static bool IsVoicemeeterRunning 
     {
-        get => Api?.GetVoicemeeterType(out _) == 0;
+        get => m_isVmRunning;
         private set
         {
             if (m_isVmRunning == value) return;
@@ -90,7 +94,16 @@ public static class VoicemeeterApiClient
         }
     }
 
-    public static bool IsHandlingParams { get; set; } = true;
+    public static bool IsHandlingParams
+    {
+        get => m_isHandlingParams;
+        set
+        {
+            if (m_isHandlingParams == value) return;
+            m_isHandlingParams = value;
+            RuntimeStateTrace.Write($"IsHandlingParams={value}");
+        }
+    }
 
     public static VoicemeeterVersion VoicemeeterVersion
     {
@@ -104,21 +117,17 @@ public static class VoicemeeterApiClient
 
     public static VoicemeeterType ProgramType
     {
-        get
-        {
-            var type = VoicemeeterType.None;
-            bool isCompleted = Api?.GetVoicemeeterType(out type) == 0;
-            return isCompleted ? type : VoicemeeterType.None;
-        }
+        get => m_type;
         private set
         {
             if ((value == VoicemeeterType.None) || (m_type == value)) return;
 
-            if (m_type != VoicemeeterType.None)
-            {
-                OnProgramTypeChange();
-            }
+            var oldType = m_type;
             m_type = value;
+            if (oldType != VoicemeeterType.None)
+            {
+                OnProgramTypeChange(value);
+            }
         }
     }
 
@@ -144,6 +153,7 @@ public static class VoicemeeterApiClient
             if (m_isIdling == value) return;
 
             m_logger?.Log($"VmrApi Client is idling: {value}");
+            RuntimeStateTrace.Write($"IsIdling={value}");
 
             m_isIdling = value;
             if (value)
@@ -184,8 +194,9 @@ public static class VoicemeeterApiClient
                 var paramsRes = await Api.WaitForNewParamsAsync(250, 1000 / 30);
                 m_logger?.Log($"VmrApi WaitForNewParams returned: {paramsRes}");
 
-                m_type = ProgramType;
-                m_isVmRunning = IsVoicemeeterRunning;
+                var initialType = VoicemeeterType.None;
+                m_isVmRunning = Api.GetVoicemeeterType(out initialType) == 0;
+                m_type = m_isVmRunning ? initialType : VoicemeeterType.None;
 
                 IsLoaded = true;
 
@@ -196,11 +207,13 @@ public static class VoicemeeterApiClient
             m_loopTimer.Start();
 
             IsInitialized = true;
+            RuntimeStateTrace.Write($"API initialized type={m_type} running={m_isVmRunning}");
             m_logger?.Log("VmrApi Client initialized");
         }
         catch (Exception e)
         {
             m_logger?.LogCritical($"Failed to initialize VmrApi Client: {e.GetType()} {e.Message}");
+            RuntimeStateTrace.Write($"API initialization failed: {e.GetType().Name}: {e.Message}");
             if (!IsLoaded)
             {
                 Api?.Dispose();
@@ -249,6 +262,11 @@ public static class VoicemeeterApiClient
 
             HandleServerAndProgramType();
 
+            if (!m_isVmRunning && m_recoveryPolicy.DirtyErrorCount == 0)
+            {
+                return;
+            }
+
             if (!IsHandlingParams)
             {
                 _ = Api.IsParametersDirty();
@@ -256,9 +274,12 @@ public static class VoicemeeterApiClient
                 return;
             }
 
-            if (!m_isVmRunning && m_isVmTurningOn && m_isTypeChanging) return;
-
             HandleParameters();
+        }
+        catch (Exception ex)
+        {
+            m_logger?.LogError($"VmrApi polling callback failed: {ex}");
+            RuntimeStateTrace.Write($"Polling callback exception: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
@@ -286,26 +307,123 @@ public static class VoicemeeterApiClient
 
         var actualType = VoicemeeterType.None;
         bool isRunningActual = Api?.GetVoicemeeterType(out actualType) == 0;
-        IsIdling = !isRunningActual;
-        IsVoicemeeterRunning = isRunningActual;
+        var decision = m_recoveryPolicy.ReportHealthCheck(isRunningActual);
+        if (decision == HealthCheckDecision.FirstFailure)
+        {
+            RuntimeStateTrace.Write("GetVoicemeeterType failed (first consecutive failure)");
+            return;
+        }
+        if (decision == HealthCheckDecision.TransientFailure)
+        {
+            return;
+        }
+        if (decision == HealthCheckDecision.MarkUnavailable)
+        {
+            RuntimeStateTrace.Write($"GetVoicemeeterType failed {VoicemeeterRecoveryPolicy.HealthCheckFailureThreshold} times; marking Voicemeeter unavailable");
+            IsIdling = true;
+            IsVoicemeeterRunning = false;
+            return;
+        }
+        if (decision == HealthCheckDecision.Unavailable)
+        {
+            return;
+        }
+        if (decision == HealthCheckDecision.Recovered)
+        {
+            RuntimeStateTrace.Write($"GetVoicemeeterType recovered after {m_recoveryPolicy.LastRecoveredHealthFailureCount} failure(s)");
+        }
 
-        if (isRunningActual && !m_isTypeChanging)
+        IsIdling = false;
+        if (!m_isTypeChanging)
         {
             ProgramType = actualType;
         }
+        IsVoicemeeterRunning = true;
     }
 
     private static void HandleParameters()
     {
-        if (Api.IsParametersDirty() == 1)
+        int result = Api.IsParametersDirty();
+        int previousErrorCount = m_recoveryPolicy.DirtyErrorCount;
+        var decision = m_recoveryPolicy.ReportDirtyCheck(result, Environment.TickCount64);
+        if (decision == DirtyCheckDecision.Recovered)
+        {
+            RuntimeStateTrace.Write($"IsParametersDirty recovered after {m_recoveryPolicy.LastRecoveredDirtyErrorCount} error(s)");
+        }
+        else if (result < 0 && previousErrorCount == 0)
+        {
+            RuntimeStateTrace.Write($"IsParametersDirty error={result}");
+        }
+
+        if (decision == DirtyCheckDecision.AttemptRecovery)
+        {
+            TryRecoverApiSession(result);
+        }
+
+        if (result == 1)
         {
             OnNewParameters();
+        }
+    }
+
+    private static void TryRecoverApiSession(int dirtyResult)
+    {
+        try
+        {
+            RuntimeStateTrace.Write($"Attempting API re-login after persistent IsParametersDirty error={dirtyResult}");
+            Api?.Logout();
+            var loginResult = Api?.Login();
+            RuntimeStateTrace.Write($"API re-login result={loginResult}");
+            if ((loginResult != ResultCodes.Ok) && (loginResult != ResultCodes.OkVmNotLaunched))
+            {
+                return;
+            }
+
+            var paramsResult = Api.WaitForNewParams(250, 1000 / 30);
+            RuntimeStateTrace.Write($"API re-login WaitForNewParams result={paramsResult}");
+            if (paramsResult < 0)
+            {
+                return;
+            }
+
+            var actualType = VoicemeeterType.None;
+            bool isRunningActual = Api.GetVoicemeeterType(out actualType) == 0;
+            if (!isRunningActual)
+            {
+                RuntimeStateTrace.Write("API re-login completed but Voicemeeter type is still unavailable");
+                return;
+            }
+
+            m_recoveryPolicy.ResetDirtyErrors();
+            _ = m_recoveryPolicy.ReportHealthCheck(true);
+            IsIdling = false;
+            if (!m_isTypeChanging)
+            {
+                ProgramType = actualType;
+            }
+            IsVoicemeeterRunning = true;
+            m_nextHealthCheckTickCount = 0;
+            RuntimeStateTrace.Write($"API session recovered type={actualType}");
+            try
+            {
+                SessionRecovered?.Invoke(null, actualType);
+            }
+            catch (Exception callbackException)
+            {
+                m_logger?.LogError($"API session recovered callback failed: {callbackException}");
+                RuntimeStateTrace.Write($"SessionRecovered callback exception: {callbackException.GetType().Name}: {callbackException.Message}");
+            }
+        }
+        catch (Exception e)
+        {
+            RuntimeStateTrace.Write($"API re-login threw {e.GetType().Name}: {e.Message}");
         }
     }
 
     private static event EventHandler m_loaded;
 
     public static event EventHandler NewParameters;
+    public static event EventHandler<VoicemeeterType> SessionRecovered;
     public static event EventHandler<VoicemeeterType> ProgramTypeChange;
     public static event EventHandler VoicemeeterTurnedOff;
     public static event EventHandler VoicemeeterTurnedOn;
@@ -339,29 +457,35 @@ public static class VoicemeeterApiClient
     private static void OnVmTurnedOff()
     {
         m_logger?.Log("Voicemeeter shutdown detected");
+        RuntimeStateTrace.Write("Voicemeeter running=false");
         VoicemeeterTurnedOff?.Invoke(null, EventArgs.Empty);
     }
 
     private static void OnVmTurnedOn()
     {
         m_logger?.Log("Voicemeeter is running");
+        RuntimeStateTrace.Write("Voicemeeter running=true");
         m_isVmTurningOn = true;
         VoicemeeterTurnedOn?.Invoke(null, EventArgs.Empty);
         m_isVmTurningOn = false;
     }
 
-    private static void OnProgramTypeChange()
+    private static void OnProgramTypeChange(VoicemeeterType type)
     {
-        m_logger?.Log($"Voicemeeter type changed to: {ProgramType}");
+        m_logger?.Log($"Voicemeeter type changed to: {type}");
+        RuntimeStateTrace.Write($"Voicemeeter type change detected; confirmed type={type}");
 
         m_isTypeChanging = true;
-       
-        var type = ProgramType;
-        if (ProgramType != VoicemeeterType.None)
+        try
         {
-            ProgramTypeChange?.Invoke(null, ProgramType);
+            if (type != VoicemeeterType.None)
+            {
+                ProgramTypeChange?.Invoke(null, type);
+            }
         }
-
-        m_isTypeChanging = false;
+        finally
+        {
+            m_isTypeChanging = false;
+        }
     }
 }

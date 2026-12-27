@@ -1,4 +1,4 @@
-using System.IO;
+global using System.IO;
 using System.Threading;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
@@ -83,6 +83,31 @@ public class ReviewRegressionTests
                 window.Left = 66;
                 Assert.True(persist.TrySaveWindowSettingsAsync().GetAwaiter().GetResult());
                 Assert.Equal("66", File.ReadAllLines(path)[1]);
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void MaximizedWindowPersistenceAcceptsLegacyAndCurrentState(int state)
+    {
+        OnSta(() =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                File.WriteAllText(path, $"{state}\n25\n30");
+                var window = new Window { Width = 320, Height = 200 };
+                using var persist = new WindowPersistence(window, path);
+                Assert.True(persist.TryReadWindowSettings());
+                Assert.Equal(WindowState.Maximized, window.WindowState);
+                Assert.True(persist.TrySaveWindowSettings());
+                Assert.Equal("2", File.ReadAllLines(path)[0]);
             }
             finally
             {

@@ -220,6 +220,7 @@ public static class OptionsStorage
         if (!m_isInit) return result;
 
         m_canSaveConfig = false;
+        bool fileOpened = false;
         IsWatcherPaused = false;
         try
         {
@@ -227,6 +228,7 @@ public static class OptionsStorage
             if (new FileInfo(ConfigFilePath).Length > 100 * MB) throw new InvalidOperationException("Config file size is too large");
 
             using StreamReader sr = new(ConfigFilePath);
+            fileOpened = true;
             string fileData = await sr.ReadToEndAsync();
             IniData data = m_parser.Parse(fileData);
 
@@ -241,7 +243,7 @@ public static class OptionsStorage
             m_canSaveConfig = true;
             m_logger?.Log("Reading config: OK");
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        catch (Exception e) when (!fileOpened && e is (FileNotFoundException or DirectoryNotFoundException))
         {
             // Missing config: only this case permits creation of defaults.
             m_canSaveConfig = true;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
@@ -26,7 +26,11 @@ public partial class App : Application
     {
         // Install the default and subscribe before reading saved options.
         OptionsStorage.Program.RenderMode = RenderOptions.ProcessRenderMode;
-        OptionsStorage.Program.RenderModeChanged += (_, val) => RenderOptions.ProcessRenderMode = val;
+        OptionsStorage.Program.RenderModeChanged += (_, val) =>
+        {
+            RenderOptions.ProcessRenderMode = val;
+            RuntimeStateTrace.Write($"RenderMode changed={val}");
+        };
         var optionsTask = OptionsStorage.InitAsync();
 
         VoicemeeterApiClient.PoolingRate = OptionsStorage.Voicemeeter.ApiPollingRate;
@@ -35,11 +39,14 @@ public partial class App : Application
         DpiHelper.Init();
         TrayIconManager.Init();
         OsdWindowManager.Init();
+        GpuTdrWatcher.DriverEventObserved += OnGpuDriverEventObserved;
+        GpuTdrWatcher.Init();
         
         UpdateManager.logger = Globals.Logger;
         UpdateManager.DefaultOS = System.Runtime.InteropServices.OSPlatform.Windows;
 
         await optionsTask;
+        RuntimeStateTrace.Write($"RenderMode active={RenderOptions.ProcessRenderMode}");
         var vmTask = VoicemeeterApiClient.InitAsync((int)OptionsStorage.Voicemeeter.InitializationDelay);
 
         if (OptionsStorage.Updater.CheckOnStartup)
@@ -82,6 +89,15 @@ public partial class App : Application
     private void OnUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
     {
         Globals.Logger?.LogCritical($"Unhandled exception: {e.Exception}");
+        RuntimeStateTrace.Write($"Dispatcher exception type={e.Exception.GetType().Name} hresult=0x{e.Exception.HResult:X8} message={e.Exception.Message}");
+    }
+
+    private void OnGpuDriverEventObserved(int eventId, string data, bool recoveryCompleted)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+
+        Dispatcher.BeginInvoke(() =>
+            OsdWindowManager.OnGpuDriverEvent(eventId, data, recoveryCompleted));
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -94,6 +110,8 @@ public partial class App : Application
         }
         finally
         {
+            GpuTdrWatcher.DriverEventObserved -= OnGpuDriverEventObserved;
+            GpuTdrWatcher.Dispose();
             Globals.Logger?.Dispose();
         }
     }

@@ -1,4 +1,4 @@
-﻿using AtgDev.Utils;
+using AtgDev.Utils;
 using Microsoft.Win32;
 using System;
 using System.Linq;
@@ -23,6 +23,10 @@ public class OsdWindow : BandWindow
     private readonly DoubleAnimation m_fadeInAnim;
     private readonly DoubleAnimation m_fadeOutAnim;
     private bool m_isFadeOutRunning;
+    private bool m_runtimeEventsSubscribed;
+
+    internal IntPtr RenderHandle => HwndSource?.Handle ?? IntPtr.Zero;
+    internal bool IsFadeOutRunning => m_isFadeOutRunning;
 
     public OsdWindow() : base()
     {
@@ -46,26 +50,27 @@ public class OsdWindow : BandWindow
         fadeOutAnim.Completed += OnFadeOutComplete;
         m_fadeOutAnim = fadeOutAnim;
 
-        Loaded += (_, _) => UpdatePos();
+        Loaded += OsdWindow_Loaded;
         SizeChanged += (_, _) => UpdatePosAlign();
-        Globals.Osd.screenProvider.MainScreenChanged += OnEventUpdatePos;
-        InitAlignEvents();
-
-        // triggered if any setting is changed including taskbar resize, display resolution
-        SystemEvents.UserPreferenceChanged += OnUserPrefChanged;
-        SystemEvents.DisplaySettingsChanged += OnDispSettChanged;
-
         Unloaded += OsdWindow_Unloaded;
     }
 
-    private void InitAlignEvents()
+    private void SubscribeRuntimeEvents()
     {
+        if (m_runtimeEventsSubscribed) return;
+
+        Globals.Osd.screenProvider.MainScreenChanged += OnEventUpdatePos;
         var osdMainOpts = OptionsStorage.Osd;
         var osdAltOpts = OptionsStorage.AltOsdOptionsFullscreenApps;
         osdMainOpts.HorizontalAlignmentChanged += OnEventUpdatePosAlign;
         osdMainOpts.VerticalAlignmentChanged += OnEventUpdatePosAlign;
         osdAltOpts.HorizontalAlignmentChanged += OnEventUpdatePosAlign;
         osdAltOpts.VerticalAlignmentChanged += OnEventUpdatePosAlign;
+
+        // Triggered if any setting is changed, including taskbar resize and display resolution.
+        SystemEvents.UserPreferenceChanged += OnUserPrefChanged;
+        SystemEvents.DisplaySettingsChanged += OnDispSettChanged;
+        m_runtimeEventsSubscribed = true;
     }
 
     public VertAlignment WorkingAreaVertAlignment => Globals.Osd.fullscreenAppsWatcher.IsDetected ?
@@ -96,11 +101,16 @@ public class OsdWindow : BandWindow
     public new void Show()
     {
         bool wasVisible = Visibility == Visibility.Visible;
+        bool wasFadeOutRunning = m_isFadeOutRunning;
         if (!wasVisible || m_isFadeOutRunning)
         {
             CancelOpacityAnimation();
         }
         base.Show();
+        if (!wasVisible || wasFadeOutRunning)
+        {
+            RuntimeStateTrace.Write($"OSD native shown outerValid={NativeMethods.IsWindow(Handle)} outerVisible={NativeMethods.IsWindowVisible(Handle)} renderValid={NativeMethods.IsWindow(HwndSource?.Handle ?? IntPtr.Zero)} renderVisible={NativeMethods.IsWindowVisible(HwndSource?.Handle ?? IntPtr.Zero)} opacity={Opacity:0.###}");
+        }
 
         if (!wasVisible)
         {
@@ -170,6 +180,7 @@ public class OsdWindow : BandWindow
     private void OnDispSettChanged(object sender, EventArgs e)
     {
         Logger?.Log("System Display Settings changed, updating OSD");
+        InvalidateRenderSource("SystemEvents.DisplaySettingsChanged");
         UpdatePos();
     }
 
@@ -187,10 +198,40 @@ public class OsdWindow : BandWindow
     {
         m_isFadeOutRunning = false;
         Hide();
+        RuntimeStateTrace.Write($"OSD native hidden outer={NativeMethods.IsWindowVisible(Handle)} render={NativeMethods.IsWindowVisible(HwndSource?.Handle ?? IntPtr.Zero)}");
+    }
+
+    public void RecoverRenderSurfaceAfterGpuReset(bool restoreVisibility)
+    {
+        CancelOpacityAnimation();
+        base.Hide();
+        RecreateRenderSource("nvlddmkm TDR recovery");
+        if (restoreVisibility)
+        {
+            Show();
+        }
+    }
+
+    protected override void OnRenderSourceInvalidated(string reason)
+    {
+        RuntimeStateTrace.Write($"OSD render source invalidated reason={reason} render=0x{(HwndSource?.Handle ?? IntPtr.Zero).ToInt64():X}");
+    }
+
+    protected override void OnRenderSourceRecreated(IntPtr oldHandle, IntPtr newHandle, string reason)
+    {
+        RuntimeStateTrace.Write($"OSD render source recreated reason={reason} old=0x{oldHandle.ToInt64():X} new=0x{newHandle.ToInt64():X}");
+    }
+
+    private void OsdWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        SubscribeRuntimeEvents();
+        UpdatePos();
     }
 
     private void OsdWindow_Unloaded(object sender, RoutedEventArgs e)
     {
+        if (!m_runtimeEventsSubscribed) return;
+
         Globals.Osd.screenProvider.MainScreenChanged -= OnEventUpdatePos;
         OptionsStorage.Osd.HorizontalAlignmentChanged -= OnEventUpdatePosAlign;
         OptionsStorage.Osd.VerticalAlignmentChanged -= OnEventUpdatePosAlign;
@@ -198,5 +239,6 @@ public class OsdWindow : BandWindow
         OptionsStorage.AltOsdOptionsFullscreenApps.VerticalAlignmentChanged -= OnEventUpdatePosAlign;
         SystemEvents.UserPreferenceChanged -= OnUserPrefChanged;
         SystemEvents.DisplaySettingsChanged -= OnDispSettChanged;
+        m_runtimeEventsSubscribed = false;
     }
 }
