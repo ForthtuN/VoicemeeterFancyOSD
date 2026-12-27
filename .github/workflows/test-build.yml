@@ -71,6 +71,25 @@ jobs:
         shell: pwsh
         run: msbuild VoicemeeterFancyOsd.sln /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /m
 
+      - name: Build isolated HDR probe
+        if: github.ref_name == 'fix/hdr-overlay-probe'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir x64\Release\HDRProbe
+          cl /nologo /std:c++17 /EHsc /DUNICODE /D_UNICODE /W4 /MT /Fe:x64\Release\HDRProbe\HdrProbe.exe HdrProbe\HdrProbe.cpp /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib dcomp.lib d2d1.lib dwrite.lib user32.lib shell32.lib || exit /b 1
+          copy HdrProbe\README.md x64\Release\HDRProbe\README.md || exit /b 1
+
+      - name: Attempt hidden DirectComposition self-check
+        if: github.ref_name == 'fix/hdr-overlay-probe'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\x64\Release\HDRProbe\HdrProbe.exe" -ArgumentList '--self-check' -WorkingDirectory "$PWD\x64\Release\HDRProbe" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Warning "Hosted runner could not initialize/present the DirectComposition probe; return $($p.ExitCode). RTX HDR is untested." }
+          else { Write-Host "Hidden DirectComposition draw/present succeeded. RTX HDR is untested." }
+
       - name: Upload test ZIP
         uses: actions/upload-artifact@v4
         with:
