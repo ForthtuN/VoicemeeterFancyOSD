@@ -4,9 +4,9 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_6.h>
 #include <dcomp.h>
-#include <d2d1.h>
+#include <d2d1_1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 #include <cmath>
@@ -25,7 +25,15 @@ ComPtr<IDXGISwapChain1> chain;
 ComPtr<IDCompositionDevice> compositor;
 ComPtr<IDCompositionTarget> target;
 ComPtr<IDCompositionVisual> visual;
-ComPtr<ID2D1Factory> d2d;
+ComPtr<ID2D1Factory1> d2d;
+ComPtr<ID2D1Device> d2dDevice;
+bool fp16=false, opaque=false;
+FILE* logFile=nullptr;
+DXGI_FORMAT Format() {return fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM;}
+DXGI_COLOR_SPACE_TYPE Space() {return fp16 ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;}
+D2D1_ALPHA_MODE Alpha() {return opaque ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED;}
+float Linear(float c) {return c<=.04045f? c/12.92f : std::pow((c+.055f)/1.055f,2.4f);}
+D2D1_COLOR_F Color(float r,float g,float b,float a=1.f) {return fp16 ? D2D1::ColorF(Linear(r),Linear(g),Linear(b),a) : D2D1::ColorF(r,g,b,a);}
 ComPtr<IDWriteFactory> writeFactory;
 ComPtr<IDWriteTextFormat> textFormat;
 using LoginFn = long (__stdcall*)();
@@ -72,14 +80,35 @@ void InitRenderer() {
 
     DXGI_SWAP_CHAIN_DESC1 desc{};
     desc.Width = Width; desc.Height = Height;
-    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.Format = Format();
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.BufferCount = 2;
     desc.Scaling = DXGI_SCALING_STRETCH;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-    desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+    desc.AlphaMode = opaque ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
     Check(factory->CreateSwapChainForComposition(device.Get(), &desc, nullptr, &chain));
+    ComPtr<IDXGISwapChain3> chain3;
+    Check(chain.As(&chain3));
+    UINT spaceFlags=0;
+    Check(chain3->CheckColorSpaceSupport(Space(), &spaceFlags));
+    if(logFile) fprintf(logFile,"swapchain format=%u space=%u alpha=%u presentFlags=%u\n",unsigned(Format()),unsigned(Space()),unsigned(desc.AlphaMode),spaceFlags);
+    if(!(spaceFlags & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) throw std::runtime_error("Requested swap-chain color space unsupported");
+    Check(chain3->SetColorSpace1(Space()));
+    for(UINT i=0;;++i) {
+        ComPtr<IDXGIOutput> out;
+        if(adapter->EnumOutputs(i,&out)!=S_OK) break;
+        ComPtr<IDXGIOutput6> out6;
+        if(FAILED(out.As(&out6))) continue;
+        DXGI_OUTPUT_DESC1 od{};
+        if(FAILED(out6->GetDesc1(&od))) continue;
+        UINT hw=0, fmt=0, cs=0;
+        HRESULT hwr=out6->CheckHardwareCompositionSupport(&hw);
+        HRESULT fmtr=out6->CheckOverlaySupport(Format(),device.Get(),&fmt);
+        HRESULT csr=out6->CheckOverlayColorSpaceSupport(Format(),Space(),device.Get(),&cs);
+        if(logFile) fprintf(logFile,"output=%ls bpc=%u space=%u hardware=0x%x (0x%08lX) format=0x%x (0x%08lX) colorspace=0x%x (0x%08lX)\n",od.DeviceName,od.BitsPerColor,unsigned(od.ColorSpace),hw,static_cast<unsigned long>(hwr),fmt,static_cast<unsigned long>(fmtr),cs,static_cast<unsigned long>(csr));
+    }
+    if(logFile) fflush(logFile);
     Check(DCompositionCreateDevice(dxgiDevice.Get(), IID_PPV_ARGS(&compositor)));
     Check(compositor->CreateTargetForHwnd(window, TRUE, &target));
     Check(compositor->CreateVisual(&visual));
@@ -87,6 +116,7 @@ void InitRenderer() {
     Check(target->SetRoot(visual.Get()));
     Check(compositor->Commit());
     Check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()));
+    Check(d2d->CreateDevice(dxgiDevice.Get(), &d2dDevice));
     Check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
         reinterpret_cast<IUnknown**>(writeFactory.GetAddressOf())));
     Check(writeFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
@@ -98,23 +128,25 @@ void Draw(float gain) {
     // Reacquire the current back buffer and release it before presenting.
     ComPtr<IDXGISurface> surface;
     Check(chain->GetBuffer(0, IID_PPV_ARGS(&surface)));
-    ComPtr<ID2D1RenderTarget> rt;
-    auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-        96.0f, 96.0f);
-    Check(d2d->CreateDxgiSurfaceRenderTarget(surface.Get(), &props, &rt));
+    ComPtr<ID2D1DeviceContext> rt;
+    Check(d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &rt));
+    ComPtr<ID2D1Bitmap1> bitmap;
+    auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(Format(),Alpha()),96.f,96.f);
+    Check(rt->CreateBitmapFromDxgiSurface(surface.Get(),&props,&bitmap));
+    rt->SetTarget(bitmap.Get());
     ComPtr<ID2D1SolidColorBrush> background, text, dim, bar;
-    Check(rt->CreateSolidColorBrush(D2D1::ColorF(0.06f, 0.06f, 0.08f, 0.90f), &background));
-    Check(rt->CreateSolidColorBrush(D2D1::ColorF(0.95f, 0.96f, 1.0f), &text));
-    Check(rt->CreateSolidColorBrush(D2D1::ColorF(0.24f, 0.27f, 0.33f), &dim));
-    Check(rt->CreateSolidColorBrush(D2D1::ColorF(0.27f, 0.72f, 1.0f), &bar));
+    Check(rt->CreateSolidColorBrush(Color(0.06f, 0.06f, 0.08f, 0.90f), &background));
+    Check(rt->CreateSolidColorBrush(Color(0.95f, 0.96f, 1.0f), &text));
+    Check(rt->CreateSolidColorBrush(Color(0.24f, 0.27f, 0.33f), &dim));
+    Check(rt->CreateSolidColorBrush(Color(0.27f, 0.72f, 1.0f), &bar));
     wchar_t label[96];
     swprintf_s(label, L"Voicemeeter  %+.1f dB", gain);
     float progress = (gain + 60.0f) / 72.0f;
     if (progress < 0.f) progress = 0.f;
     if (progress > 1.f) progress = 1.f;
     rt->BeginDraw();
-    rt->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
+    rt->Clear(opaque ? Color(.06f,.06f,.08f) : Color(0.f,0.f,0.f,0.f));
     rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, Width, Height), 12, 12), background.Get());
     rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt->DrawText(label, static_cast<UINT32>(wcslen(label)), textFormat.Get(),
@@ -122,8 +154,10 @@ void Draw(float gain) {
     rt->FillRectangle(D2D1::RectF(16, 58, Width - 16, 67), dim.Get());
     rt->FillRectangle(D2D1::RectF(16, 58, 16 + (Width - 32) * progress, 67), bar.Get());
     Check(rt->EndDraw());
+    rt->SetTarget(nullptr); bitmap.Reset();
     bar.Reset(); dim.Reset(); text.Reset(); background.Reset(); rt.Reset(); surface.Reset();
     Check(chain->Present(1, 0));
+    if(logFile) {fprintf(logFile,"present tick=%llu\n",GetTickCount64());fflush(logFile);}
 }
 
 void Reveal(float gain) {
@@ -202,6 +236,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!argv) return 1;
     int result = 0;
     try {
+        fp16=GetEnvironmentVariableW(L"FANCYOSD_PROBE_FP16",nullptr,0)>0;
+        opaque=GetEnvironmentVariableW(L"FANCYOSD_PROBE_OPAQUE",nullptr,0)>0;
+        _wfopen_s(&logFile,L"hdr-format-probe.log",L"w");
         staticProbe = argc > 1 && wcscmp(argv[1], L"--self-check") == 0;
         if (!staticProbe) {
             if (argc > 2) {
@@ -243,10 +280,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             if (rc < 0) result = 1;
         }
     } catch (const std::exception& e) {
+        if(logFile) fprintf(logFile,"error: %s\n",e.what());
         if (!staticProbe) MessageBoxA(nullptr, e.what(), "Fancy OSD HDR probe", MB_OK | MB_ICONERROR);
         if (window && IsWindow(window)) DestroyWindow(window);
         result = 1;
     }
+    if(logFile) fclose(logFile);
     LocalFree(argv);
     return result;
 }
