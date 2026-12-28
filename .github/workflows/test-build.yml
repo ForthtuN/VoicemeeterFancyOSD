@@ -72,23 +72,9 @@ jobs:
         run: msbuild VoicemeeterFancyOsd.sln /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /m
 
       - name: Build x86 Release
-        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master'
+        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master' || github.ref_name == 'fix/hdr-hwnd-startup'
         shell: pwsh
         run: msbuild VoicemeeterFancyOsd.sln /restore /t:Rebuild /p:Configuration=Release /p:Platform=x86 /m
-
-      - name: Package and verify stable Windows archives
-        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master'
-        shell: pwsh
-        run: ./scripts/package-release.ps1
-
-      - name: Upload stable release archives
-        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master'
-        uses: actions/upload-artifact@v4
-        with:
-          name: FancyOSD-stable-release-${{ github.run_number }}
-          path: release-packages/*
-          if-no-files-found: error
-          compression-level: 0
 
       - name: Build isolated HDR probe
         if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed'
@@ -130,6 +116,30 @@ jobs:
           if ($p.ExitCode -ne 0) { Write-Warning "Hosted Windows graphics backend unavailable: $($p.ExitCode). Live RTX HDR test required." }
           else { Write-Host "Native hidden swap-chain present succeeded; this does not certify RTX HDR." }
           Get-FileHash $bin,x64/Release/VoicemeeterFancyOsd.dll | Format-List
+
+      - name: Package and verify Windows archives
+        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master' || github.ref_name == 'fix/hdr-hwnd-startup'
+        shell: pwsh
+        run: ./scripts/package-release.ps1
+
+      - name: Upload stable release archives
+        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FancyOSD-stable-release-${{ github.run_number }}
+          path: release-packages/*
+          if-no-files-found: error
+          compression-level: 0
+
+
+      - name: Upload candidate release-layout archives
+        if: github.ref_name == 'fix/hdr-hwnd-startup'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FancyOSD-candidate-release-${{ github.run_number }}
+          path: release-packages/*
+          if-no-files-found: error
+          compression-level: 0
 
       - name: Upload test ZIP
         uses: actions/upload-artifact@v4

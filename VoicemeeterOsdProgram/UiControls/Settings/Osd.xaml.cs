@@ -13,5 +13,6 @@ public partial class Osd : UserControl
         DataContext = OptionsStorage.Osd;
 
         InitializeComponent();
+        HdrOpaqueRendererOption.IsEnabled = System.Environment.Is64BitProcess;
     }
 }

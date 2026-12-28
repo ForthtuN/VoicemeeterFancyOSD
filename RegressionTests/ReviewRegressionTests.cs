@@ -35,6 +35,29 @@ public class ReviewRegressionTests
     }
 
     [Fact]
+    public void NativeRendererFallbackAndDisplayChangeWiringStayScoped()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "VoicemeeterOsdProgram", "App.xaml.cs")))
+            root = root.Parent;
+        Assert.NotNull(root);
+        var source = Path.Combine(root.FullName, "VoicemeeterOsdProgram", "Interop");
+        var presenter = File.ReadAllText(Path.Combine(source, "BandWindow.Presenter.cs"));
+        Assert.Contains("!Environment.Is64BitProcess || !UseHdrFriendlyOpaqueRenderer", presenter);
+        Assert.Contains("CaptureNativeFrame(initialCapture: true);", presenter);
+        Assert.Contains("if (!initialCapture && Visibility==Visibility.Visible) Show();", presenter);
+        var window = File.ReadAllText(Path.Combine(source, "BandWindow.cs"));
+        Assert.Contains("if (!displayChange) restoreAfterDisplayChange = false;", window);
+        Assert.Contains("displayChange && presenting && Visibility == Visibility.Visible", window);
+        Assert.Contains("if (_isRenderSourceInvalidated && Visibility == Visibility.Visible && !presenting)", window);
+        var workflow = File.ReadAllText(Path.Combine(root.FullName, ".github", "workflows", "test-build.yml"));
+        int build = workflow.IndexOf("Build isolated Windows x64 presentation backend", StringComparison.Ordinal);
+        int verify = workflow.IndexOf("Verify the native presenter's input", StringComparison.Ordinal);
+        int package = workflow.IndexOf("Package and verify Windows archives", StringComparison.Ordinal);
+        Assert.True(build >= 0 && verify > build && package > verify);
+    }
+
+    [Fact]
     public void HdrOpaqueRendererIsOptInAndRoundTripsConfig()
     {
         var o = new OsdOptions();

@@ -446,17 +446,35 @@ public partial class BandWindow : ContentControl, IWndProcObject
         OnRenderSourceRecreated(oldHandle, hwndSource?.Handle ?? IntPtr.Zero, reason);
     }
 
+    private bool restoreAfterDisplayChange;
+
     public void InvalidateRenderSource(string reason)
     {
+        bool displayChange = reason == "WM_DISPLAYCHANGE" || reason == "WM_DWMCOMPOSITIONCHANGED" ||
+            reason == "SystemEvents.DisplaySettingsChanged";
+        // An explicit GPU loss/recovery invalidation must never restore a window automatically.
+        if (!displayChange) restoreAfterDisplayChange = false;
         if (_isRenderSourceInvalidated)
         {
             return;
         }
 
+        bool restore = displayChange && presenting && Visibility == Visibility.Visible;
         ResetPresenter();
         _isRenderSourceInvalidated = true;
         _renderSourceInvalidationReason = string.IsNullOrWhiteSpace(reason) ? "unspecified" : reason;
         OnRenderSourceInvalidated(_renderSourceInvalidationReason);
+        if (restore)
+        {
+            restoreAfterDisplayChange = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!restoreAfterDisplayChange) return;
+                restoreAfterDisplayChange = false;
+                if (_isRenderSourceInvalidated && Visibility == Visibility.Visible && !presenting)
+                    Show();
+            }), System.Windows.Threading.DispatcherPriority.Background);
+        }
     }
 
     public void RecreateRenderSource(string reason)
@@ -738,6 +756,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
     {
         if (!HasSourceCreated || _isVisibilityChanging)
             return;
+        restoreAfterDisplayChange = false;
         EndPresenting();
         if (hwndSource != null)
         {

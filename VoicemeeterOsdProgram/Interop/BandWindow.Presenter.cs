@@ -38,11 +38,12 @@ public partial class BandWindow
 
     private bool BeginPresenting()
     {
-        if (!UseHdrFriendlyOpaqueRenderer || !IsClickThrough || rendererFailed ||
+        if (!Environment.Is64BitProcess || !UseHdrFriendlyOpaqueRenderer || !IsClickThrough || rendererFailed ||
             Environment.GetEnvironmentVariable("FANCYOSD_WPF_RENDERER") == "1" ||
             Environment.GetEnvironmentVariable("FANCYOSD_OPAQUE_PROBE") == "1")
         {
-            TracePresentationMode(UseHdrFriendlyOpaqueRenderer ? "WPF (HDR mode inactive)" : "WPF (normal)");
+            TracePresentationMode(!Environment.Is64BitProcess && UseHdrFriendlyOpaqueRenderer ? "WPF (HDR mode unavailable in x86)" :
+                UseHdrFriendlyOpaqueRenderer ? "WPF (HDR mode inactive)" : "WPF (normal)");
             return false;
         }
         if (presenting) return true;
@@ -65,14 +66,14 @@ public partial class BandWindow
             snapshotTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33),DispatcherPriority.Render,
                 (_,_)=>CaptureNativeFrame(),Dispatcher);
             snapshotTimer.Start();
-            CaptureNativeFrame();
+            CaptureNativeFrame(initialCapture: true);
             if(presenting) TracePresentationMode("HDR opaque HWND presenter selected");
             return presenting;
         }
         catch (Exception e) { PresenterFailed(e); return false; }
     }
 
-    private void CaptureNativeFrame()
+    private void CaptureNativeFrame(bool initialCapture = false)
     {
         if (!presenting || !send.IsCompleted) return;
         try
@@ -106,7 +107,7 @@ public partial class BandWindow
         catch(Exception e)
         {
             PresenterFailed(e);
-            if (Visibility==Visibility.Visible) Show();
+            if (!initialCapture && Visibility==Visibility.Visible) Show();
         }
     }
 

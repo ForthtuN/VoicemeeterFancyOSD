@@ -91,15 +91,18 @@ static LRESULT CALLBACK Proc(HWND hwnd,UINT m,WPARAM wp,LPARAM lp) {
     }
     return DefWindowProcW(hwnd,m,wp,lp);
 }
-static bool ReadAll(HANDLE in,void* dest,DWORD n) {
+static bool ReadAll(HANDLE in,void* dest,DWORD n,DWORD* total=nullptr) {
     auto p=static_cast<unsigned char*>(dest);
-    while(n) {DWORD got=0;if(!ReadFile(in,p,n,&got,nullptr)||!got) return false;p+=got;n-=got;} return true;
+    if(total) *total=0;
+    while(n) {DWORD got=0;if(!ReadFile(in,p,n,&got,nullptr)||!got) return false;p+=got;n-=got;if(total)*total+=got;} return true;
 }
 static void Receive(HWND hwnd,DWORD ui) noexcept {
     unsigned status=0;
     try {
         Frame f{}; auto in=GetStdHandle(STD_INPUT_HANDLE);
-        while(ReadAll(in,&f.p,sizeof(f.p))) {
+        DWORD headerBytes=0;
+        while(true) {
+            if(!ReadAll(in,&f.p,sizeof(f.p),&headerBytes)) {if(headerBytes!=0)status=3;break;}
             const auto p=f.p;
             if(p.w<0||p.h<0||p.w>4096||p.h>4096||p.w*p.h>4194304||(p.w==0)!=(p.h==0)) {status=3;break;}
             f.data.resize(static_cast<size_t>(p.w)*p.h*4);
