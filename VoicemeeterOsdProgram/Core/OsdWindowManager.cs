@@ -62,6 +62,7 @@ public static partial class OsdWindowManager
             Activatable = false,
             TopMost = true,
             IsClickThrough = true,
+            UseHdrFriendlyOpaqueRenderer = options.UseHdrFriendlyOpaqueRenderer,
             ZBandID = GetTopMostZBandID()
         };
         win.CreateWindow();

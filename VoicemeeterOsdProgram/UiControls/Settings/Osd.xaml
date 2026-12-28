@@ -68,6 +68,13 @@
                 </local:SliderOption>
             </StackPanel>
             <StackPanel Orientation="Vertical" help:PanelMarginSetter.Margin="4" Margin="6,0,0,0">
+                <local:CheckboxWrap IsChecked="{Binding DataContext.UseHdrFriendlyOpaqueRenderer, ElementName=OsdOptControl, Mode=TwoWay}">
+                    <local:CheckboxWrap.DataContext>
+                        <vm:CheckboxWrapViewModel Content="HDR-friendly opaque OSD (experimental)"
+                            TooltipContent="Restart required. Passive OSD only; rectangular opaque background and no opacity fades. Actual HDR compatibility depends on Windows and the GPU driver."/>
+                    </local:CheckboxWrap.DataContext>
+                </local:CheckboxWrap>
+
                 <CheckBox Content="Use animations"
                           IsChecked="{Binding AnimationsEnabled, Mode=TwoWay}"/>
 

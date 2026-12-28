@@ -7,8 +7,8 @@ import sys
 exe = os.path.abspath(sys.argv[1])
 def header(w, h, x=0, y=0):
     return struct.pack("<4i", w, h, x, y)
-def verify(payload, expected):
-    result = subprocess.run([exe, "--protocol-check"], input=payload, cwd=os.path.dirname(exe), timeout=15)
+def verify(payload, expected, mode="--protocol-check"):
+    result = subprocess.run([exe, mode], input=payload, cwd=os.path.dirname(exe), timeout=15)
     if result.returncode != expected:
         raise AssertionError((expected, result.returncode, len(payload)))
 
@@ -19,3 +19,9 @@ verify(header(-1, 1), 3)
 verify(header(4096, 4096), 3)
 verify(header(0, 4), 3)
 print("Six native IPC cases passed (not an RTX HDR or GPU draw test).")
+
+# Actual renderer with real serialized BGRA frames, two dimensions and hide/EOF.
+verify(header(7, 5, -17, 44) + bytes([0, 0, 128, 128])*35
+       + header(3, 10) + bytes([15, 15, 20, 255])*30 + header(0, 0),
+       0, "--frame-check")
+print("Hidden HWND renderer: streaming, resize, hide and EOF succeeded.")

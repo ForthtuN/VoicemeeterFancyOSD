@@ -34,6 +34,14 @@ public class OsdOptions : OsdOptionsBase
         set => HandlePropertyChange(ref m_isInteractable, ref value, IsInteractableChanged);
     }
 
+    private bool m_useHdrFriendlyOpaqueRenderer;
+    [Description("Experimental HDR-friendly opaque popup for passive OSD; restart required")]
+    public bool UseHdrFriendlyOpaqueRenderer
+    {
+        get => m_useHdrFriendlyOpaqueRenderer;
+        set => HandlePropertyChange(ref m_useHdrFriendlyOpaqueRenderer, ref value, (EventHandler<bool>)null);
+    }
+
     [Description("Scale of OSD. Maximum: 2, minimum: 0.5")]
     public double Scale
     {

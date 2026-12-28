@@ -25,9 +25,12 @@ public partial class BandWindow
     private bool rendererFailed;
     private bool busyBeforeHide;
 
+    public bool UseHdrFriendlyOpaqueRenderer { get; set; }
+    protected bool IsOpaquePresenting => presenting;
+
     private bool BeginPresenting()
     {
-        if (!IsClickThrough || rendererFailed ||
+        if (!UseHdrFriendlyOpaqueRenderer || !IsClickThrough || rendererFailed ||
             Environment.GetEnvironmentVariable("FANCYOSD_WPF_RENDERER") == "1" ||
             Environment.GetEnvironmentVariable("FANCYOSD_OPAQUE_PROBE") == "1") return false;
         if (presenting) return true;
@@ -37,13 +40,15 @@ public partial class BandWindow
             {
                 string dir = Path.Combine(AppContext.BaseDirectory, "Presenter");
                 string exe = Path.Combine(dir, "FancyOsdPresenter.exe");
-                if (!File.Exists(exe)) return false;
+                if (!File.Exists(exe)) throw new IOException("HDR presenter binary missing");
                 presenter = Process.Start(new ProcessStartInfo(exe) {
                     UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, WorkingDirectory=dir
                 });
             }
             if (presenter == null || presenter.HasExited) throw new IOException("Native presenter exited");
             presenting=true;
+            ShowWindow(Handle, (int)ShowWindowCommands.Hide);
+            if(hwndSource!=null) ShowWindow(hwndSource.Handle, (int)ShowWindowCommands.Hide);
             lastSent=null; // A hidden or newly started window must be shown even for unchanged content.
             snapshotTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33),DispatcherPriority.Render,
                 (_,_)=>CaptureNativeFrame(),Dispatcher);
@@ -111,7 +116,7 @@ public partial class BandWindow
         presenting=false; snapshotTimer?.Stop(); snapshot=null; frame=null; lastSent=null;
         if(presenter!=null)
         {
-            try { if(!presenter.HasExited) presenter.Kill(); } catch(InvalidOperationException) {}
+            try { if(!presenter.HasExited) presenter.Kill(); } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
             presenter.Dispose(); presenter=null;
         }
         send=Task.CompletedTask; busyBeforeHide=false; rendererFailed=false;

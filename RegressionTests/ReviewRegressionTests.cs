@@ -15,6 +15,19 @@ namespace RegressionTests;
 public class ReviewRegressionTests
 {
     [Fact]
+    public void HdrOpaqueRendererIsOptInAndRoundTripsConfig()
+    {
+        var o = new OsdOptions();
+        Assert.False(o.UseHdrFriendlyOpaqueRenderer);
+        Assert.True(o.TryParseFrom(nameof(o.UseHdrFriendlyOpaqueRenderer), "True"));
+        Assert.True(o.UseHdrFriendlyOpaqueRenderer);
+        Assert.True(o.TryParseTo(nameof(o.UseHdrFriendlyOpaqueRenderer), out var value));
+        var reloaded = new OsdOptions();
+        Assert.True(reloaded.TryParseFrom(nameof(o.UseHdrFriendlyOpaqueRenderer), value));
+        Assert.True(reloaded.UseHdrFriendlyOpaqueRenderer);
+    }
+
+    [Fact]
     public void NanConfigValuesKeepExistingFiniteOptions()
     {
         var o = new OsdOptions();

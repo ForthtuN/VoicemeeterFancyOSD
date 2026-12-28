@@ -83,6 +83,7 @@ public class OsdWindow : BandWindow
 
     public void HideAnimated(uint duration = FadeOutTimeMs)
     {
+        if(IsOpaquePresenting) { CancelOpacityAnimation(); Hide(); return; }
         if (duration > 0)
         {
             m_fadeOutAnim.From = Opacity;
@@ -112,7 +113,7 @@ public class OsdWindow : BandWindow
             RuntimeStateTrace.Write($"OSD native shown outerValid={NativeMethods.IsWindow(Handle)} outerVisible={NativeMethods.IsWindowVisible(Handle)} renderValid={NativeMethods.IsWindow(HwndSource?.Handle ?? IntPtr.Zero)} renderVisible={NativeMethods.IsWindowVisible(HwndSource?.Handle ?? IntPtr.Zero)} opacity={Opacity:0.###}");
         }
 
-        if (!wasVisible)
+        if (!wasVisible && !IsOpaquePresenting)
         {
             BeginAnimation(OpacityProperty, m_fadeInAnim);
         }
