@@ -102,9 +102,7 @@ void InitRenderer() {
         desc.Usage=D3D11_USAGE_DEFAULT;desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
         desc.MiscFlags=D3D11_RESOURCE_MISC_SHARED|D3D11_RESOURCE_MISC_SHARED_NTHANDLE|D3D11_RESOURCE_MISC_SHARED_DISPLAYABLE;
         Check(device->CreateTexture2D(&desc,nullptr,&textures[i]));
-        ComPtr<IDXGIResource1> resource;Check(textures[i].As(&resource));
-        OwnedHandle shared;Check(resource->CreateSharedHandle(nullptr,GENERIC_ALL,nullptr,&shared.h));
-        Check(manager->AddBufferFromSharedHandle(shared.h,&buffers[i]));
+        Check(manager->AddBufferFromResource(textures[i].Get(),&buffers[i]));
     }
     ComPtr<IDXGIDevice> dxgiDevice;Check(device.As(&dxgiDevice));
     Check(DCompositionCreateDevice(dxgiDevice.Get(), IID_PPV_ARGS(&compositor)));
@@ -135,13 +133,13 @@ void DrainStats() {
             ComPtr<ICompositionFramePresentStatistics> f; Check(stat.As(&f));
             UINT n=0;const CompositionFrameDisplayInstance* instances=nullptr;
             f->GetDisplayInstanceArray(&n,&instances);
-            for(UINT i=0;i<n;++i) fprintf(logFile,"id=%llu composition instanceKind=%u output=%u\n",id,unsigned(instances[i].instanceKind),instances[i].outputVidPnSourceId);
+            for(UINT i=0;i<n;++i) fprintf(logFile,"id=%llu composition instanceKind=%u output=%u\n",id,unsigned(instances[i].instanceKind),instances[i].displayVidPnSourceId);
             break;
         }
         case PresentStatisticsKind_IndependentFlipFrame:
             fprintf(logFile,"id=%llu independent-flip\n",id);break;
         case PresentStatisticsKind_PresentStatus: {
-            ComPtr<IPresentStatusStatistics> st;Check(stat.As(&st));
+            ComPtr<IPresentStatusPresentStatistics> st;Check(stat.As(&st));
             fprintf(logFile,"id=%llu status=%u\n",id,unsigned(st->GetPresentStatus()));break;
         }
         default: break;
@@ -155,7 +153,11 @@ bool Draw(float gain) {
     ComPtr<IDXGISurface> surface;
     DrainStats();
     size_t index=0;
-    while(index<buffers.size() && !buffers[index]->IsAvailable()) ++index;
+    while(index<buffers.size()) {
+        boolean available=false; Check(buffers[index]->IsAvailable(&available));
+        if(available) break;
+        ++index;
+    }
     if(index==buffers.size()) return false;
     Check(textures[index].As(&surface));
     ComPtr<ID2D1DeviceContext> rt;
