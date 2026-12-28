@@ -118,6 +118,10 @@ jobs:
           mkdir x64\Release\Presenter
           cl /nologo /std:c++17 /EHsc /DUNICODE /D_UNICODE /W4 /MT /Fe:x64\Release\Presenter\FancyOsdPresenter.exe HdrProbe\Presenter.cpp /link /SUBSYSTEM:WINDOWS d3d11.lib dcomp.lib dxgi.lib user32.lib || exit /b 1
 
+      - name: Verify the native presenter's input, resize, hide, EOF and malformed stream handling
+        shell: pwsh
+        run: python HdrProbe/test_presenter.py x64/Release/Presenter/FancyOsdPresenter.exe
+
       - name: Check native draw on runner and record candidate hashes
         shell: pwsh
         run: |

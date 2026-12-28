@@ -19,6 +19,7 @@ public partial class BandWindow
     private DispatcherTimer snapshotTimer;
     private RenderTargetBitmap snapshot;
     private byte[] frame;
+    private byte[] lastSent;
     private Task send = Task.CompletedTask;
     private bool presenting;
     private bool rendererFailed;
@@ -43,6 +44,7 @@ public partial class BandWindow
             }
             if (presenter == null || presenter.HasExited) throw new IOException("Native presenter exited");
             presenting=true;
+            lastSent=null; // A hidden or newly started window must be shown even for unchanged content.
             snapshotTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33),DispatcherPriority.Render,
                 (_,_)=>CaptureNativeFrame(),Dispatcher);
             snapshotTimer.Start();
@@ -75,7 +77,10 @@ public partial class BandWindow
             BitConverter.TryWriteBytes(frame.AsSpan(4,4),h);
             BitConverter.TryWriteBytes(frame.AsSpan(8,4),(int)Math.Round(ActualLeft));
             BitConverter.TryWriteBytes(frame.AsSpan(12,4),(int)Math.Round(ActualTop));
+            if(lastSent!=null && lastSent.AsSpan().SequenceEqual(frame)) return;
             var buffer=frame; var pipe=presenter.StandardInput.BaseStream;
+            frame=lastSent!=null && lastSent.Length==buffer.Length ? lastSent : new byte[buffer.Length];
+            lastSent=buffer;
             // Keep at most one frame in transit, and never wait for the pipe on the UI thread.
             send=Task.Run(()=>{ pipe.Write(buffer,0,buffer.Length); pipe.Flush(); });
             busyBeforeHide=false;
@@ -103,7 +108,7 @@ public partial class BandWindow
 
     private void ResetPresenter()
     {
-        presenting=false; snapshotTimer?.Stop(); snapshot=null; frame=null;
+        presenting=false; snapshotTimer?.Stop(); snapshot=null; frame=null; lastSent=null;
         if(presenter!=null)
         {
             try { if(!presenter.HasExited) presenter.Kill(); } catch(InvalidOperationException) {}

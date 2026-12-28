@@ -17,7 +17,7 @@ struct Packet { int32_t w,h,x,y; };
 static_assert(sizeof(Packet)==16);
 struct Frame { Packet p; std::vector<unsigned char> data; };
 constexpr UINT FrameMessage=WM_APP+1;
-static bool selfCheck=false;
+static bool selfCheck=false, protocolCheck=false;
 struct Renderer {
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
@@ -69,6 +69,7 @@ static LRESULT CALLBACK Proc(HWND hwnd,UINT m,WPARAM wp,LPARAM lp) {
         if (!frameReady) return 0;
         frameReady=false;
         auto& f=pending;
+        if(protocolCheck) return 1;
         if(f.p.w==0) {ShowWindow(hwnd,SW_HIDE); return 1;}
         try {renderer.Draw(hwnd,f);return 1;} catch(...) {PostQuitMessage(2);return 0;}
     }
@@ -79,25 +80,27 @@ static bool ReadAll(HANDLE in,void* dest,DWORD n) {
     while(n) {DWORD got=0;if(!ReadFile(in,p,n,&got,nullptr)||!got) return false;p+=got;n-=got;} return true;
 }
 static void Receive(HWND hwnd,DWORD ui) noexcept {
+    unsigned status=0;
     try {
         Frame f{}; auto in=GetStdHandle(STD_INPUT_HANDLE);
         while(ReadAll(in,&f.p,sizeof(f.p))) {
             const auto p=f.p;
-            if(p.w<0||p.h<0||p.w>4096||p.h>4096||p.w*p.h>4194304||(p.w==0)!=(p.h==0)) break;
+            if(p.w<0||p.h<0||p.w>4096||p.h>4096||p.w*p.h>4194304||(p.w==0)!=(p.h==0)) {status=3;break;}
             f.data.resize(static_cast<size_t>(p.w)*p.h*4);
-            if(!ReadAll(in,f.data.data(),static_cast<DWORD>(f.data.size()))) break;
+            if(!ReadAll(in,f.data.data(),static_cast<DWORD>(f.data.size()))) {status=3;break;}
             {
                 std::lock_guard<std::mutex> guard(frameMutex);
                 std::swap(pending,f); frameReady=true;
             }
             if(!SendMessageW(hwnd,FrameMessage,0,0)) break;
         }
-    } catch(...) {}
-    PostThreadMessageW(ui,WM_QUIT,0,0);
+    } catch(...) {status=3;}
+    PostThreadMessageW(ui,WM_QUIT,status,0);
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     selfCheck=wcscmp(args,L"--self-check")==0;
+    protocolCheck=wcscmp(args,L"--protocol-check")==0;
     WNDCLASSW cls{};cls.lpfnWndProc=Proc;cls.hInstance=instance;cls.lpszClassName=L"FancyOsdNativePresenter";
     if(!RegisterClassW(&cls)) return 1;
     auto hwnd=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|WS_EX_NOREDIRECTIONBITMAP,cls.lpszClassName,L"FancyOSD",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,nullptr);
