@@ -22,18 +22,12 @@ constexpr int ExitHotkey = 1;
 HWND window = nullptr;
 ComPtr<ID3D11Device> device;
 ComPtr<IDXGISwapChain1> chain;
-ComPtr<IDCompositionDevice> compositor;
-ComPtr<IDCompositionTarget> target;
-ComPtr<IDCompositionVisual> visual;
 ComPtr<ID2D1Factory1> d2d;
 ComPtr<ID2D1Device> d2dDevice;
-bool fp16=false, opaque=false;
 FILE* logFile=nullptr;
-DXGI_FORMAT Format() {return fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM;}
-DXGI_COLOR_SPACE_TYPE Space() {return fp16 ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;}
-D2D1_ALPHA_MODE Alpha() {return opaque ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED;}
-float Linear(float c) {return c<=.04045f? c/12.92f : std::pow((c+.055f)/1.055f,2.4f);}
-D2D1_COLOR_F Color(float r,float g,float b,float a=1.f) {return fp16 ? D2D1::ColorF(Linear(r),Linear(g),Linear(b),a) : D2D1::ColorF(r,g,b,a);}
+DXGI_FORMAT Format() {return DXGI_FORMAT_B8G8R8A8_UNORM;}
+D2D1_ALPHA_MODE Alpha() {return D2D1_ALPHA_MODE_IGNORE;}
+D2D1_COLOR_F Color(float r,float g,float b,float a=1.f) {return D2D1::ColorF(r,g,b,a);}
 ComPtr<IDWriteFactory> writeFactory;
 ComPtr<IDWriteTextFormat> textFormat;
 using LoginFn = long (__stdcall*)();
@@ -85,36 +79,20 @@ void InitRenderer() {
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.BufferCount = 2;
     desc.Scaling = DXGI_SCALING_STRETCH;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-    desc.AlphaMode = opaque ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
-    Check(factory->CreateSwapChainForComposition(device.Get(), &desc, nullptr, &chain));
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    HRESULT swapHr=factory->CreateSwapChainForHwnd(device.Get(),window,&desc,nullptr,nullptr,&chain);
+    if(logFile) {fprintf(logFile,"CreateSwapChainForHwnd BGRA8 FLIP_DISCARD alpha=IGNORE hr=0x%08lX\n",static_cast<unsigned long>(swapHr));fflush(logFile);}
+    Check(swapHr);
+    Check(factory->MakeWindowAssociation(window,DXGI_MWA_NO_ALT_ENTER));
     ComPtr<IDXGISwapChain3> chain3;
     Check(chain.As(&chain3));
     UINT spaceFlags=0;
-    Check(chain3->CheckColorSpaceSupport(Space(), &spaceFlags));
-    if(logFile) fprintf(logFile,"swapchain format=%u space=%u alpha=%u presentFlags=%u\n",unsigned(Format()),unsigned(Space()),unsigned(desc.AlphaMode),spaceFlags);
-    if(!(spaceFlags & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) throw std::runtime_error("Requested swap-chain color space unsupported");
-    Check(chain3->SetColorSpace1(Space()));
-    for(UINT i=0;;++i) {
-        ComPtr<IDXGIOutput> out;
-        if(adapter->EnumOutputs(i,&out)!=S_OK) break;
-        ComPtr<IDXGIOutput6> out6;
-        if(FAILED(out.As(&out6))) continue;
-        DXGI_OUTPUT_DESC1 od{};
-        if(FAILED(out6->GetDesc1(&od))) continue;
-        UINT hw=0, fmt=0, cs=0;
-        HRESULT hwr=out6->CheckHardwareCompositionSupport(&hw);
-        HRESULT fmtr=out6->CheckOverlaySupport(Format(),device.Get(),&fmt);
-        HRESULT csr=out6->CheckOverlayColorSpaceSupport(Format(),Space(),device.Get(),&cs);
-        if(logFile) fprintf(logFile,"output=%ls bpc=%u space=%u hardware=0x%x (0x%08lX) format=0x%x (0x%08lX) colorspace=0x%x (0x%08lX)\n",od.DeviceName,od.BitsPerColor,unsigned(od.ColorSpace),hw,static_cast<unsigned long>(hwr),fmt,static_cast<unsigned long>(fmtr),cs,static_cast<unsigned long>(csr));
-    }
+    Check(chain3->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,&spaceFlags));
+    if(logFile) fprintf(logFile,"SDR color space support=0x%x\n",spaceFlags);
+    if(spaceFlags & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)
+        Check(chain3->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
     if(logFile) fflush(logFile);
-    Check(DCompositionCreateDevice(dxgiDevice.Get(), IID_PPV_ARGS(&compositor)));
-    Check(compositor->CreateTargetForHwnd(window, TRUE, &target));
-    Check(compositor->CreateVisual(&visual));
-    Check(visual->SetContent(chain.Get()));
-    Check(target->SetRoot(visual.Get()));
-    Check(compositor->Commit());
     Check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()));
     Check(d2d->CreateDevice(dxgiDevice.Get(), &d2dDevice));
     Check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
@@ -146,22 +124,24 @@ void Draw(float gain) {
     if (progress < 0.f) progress = 0.f;
     if (progress > 1.f) progress = 1.f;
     rt->BeginDraw();
-    rt->Clear(opaque ? Color(.06f,.06f,.08f) : Color(0.f,0.f,0.f,0.f));
+    rt->Clear(Color(.06f,.06f,.08f));
     rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, Width, Height), 12, 12), background.Get());
     rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt->DrawText(label, static_cast<UINT32>(wcslen(label)), textFormat.Get(),
         D2D1::RectF(16, 11, Width - 12, 48), text.Get());
     rt->FillRectangle(D2D1::RectF(16, 58, Width - 16, 67), dim.Get());
     rt->FillRectangle(D2D1::RectF(16, 58, 16 + (Width - 32) * progress, 67), bar.Get());
-    Check(rt->EndDraw());
+    HRESULT drawHr=rt->EndDraw();
+    if(logFile) fprintf(logFile,"draw hr=0x%08lX\n",static_cast<unsigned long>(drawHr));
+    Check(drawHr);
     rt->SetTarget(nullptr); bitmap.Reset();
     bar.Reset(); dim.Reset(); text.Reset(); background.Reset(); rt.Reset(); surface.Reset();
-    Check(chain->Present(1, 0));
-    if(logFile) {fprintf(logFile,"present tick=%llu\n",GetTickCount64());fflush(logFile);}
+    HRESULT presentHr=chain->Present(1,0);
+    if(logFile) {fprintf(logFile,"present tick=%llu visible=%d hr=0x%08lX\n",GetTickCount64(),IsWindowVisible(window),static_cast<unsigned long>(presentHr));fflush(logFile);}
+    Check(presentHr);
 }
 
 void Reveal(float gain) {
-    Draw(gain);
     POINT origin{0,0};
     MONITORINFO mi{sizeof(mi)};
     if (!GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi))
@@ -169,6 +149,7 @@ void Reveal(float gain) {
     if (!SetWindowPos(window, HWND_TOPMOST, mi.rcMonitor.right - Width - 20,
         mi.rcMonitor.top + 20, Width, Height, SWP_NOACTIVATE | SWP_SHOWWINDOW))
         throw std::runtime_error("Show failed");
+    Draw(gain);
     hideAt = GetTickCount64() + 2000;
 }
 
@@ -190,6 +171,8 @@ void Poll() {
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: { PAINTSTRUCT ps{}; BeginPaint(hwnd,&ps); EndPaint(hwnd,&ps); return 0; }
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_NCHITTEST: return HTTRANSPARENT;
     case WM_HOTKEY:
@@ -198,7 +181,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == PollTimer) {
             try { Poll(); }
-            catch (...) { DestroyWindow(hwnd); }
+            catch (const std::exception& e) {if(logFile){fprintf(logFile,"runtime error: %s\n",e.what());fflush(logFile);}DestroyWindow(hwnd);}
         }
         return 0;
     case WM_DESTROY:
@@ -236,9 +219,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!argv) return 1;
     int result = 0;
     try {
-        fp16=GetEnvironmentVariableW(L"FANCYOSD_PROBE_FP16",nullptr,0)>0;
-        opaque=GetEnvironmentVariableW(L"FANCYOSD_PROBE_OPAQUE",nullptr,0)>0;
-        _wfopen_s(&logFile,L"hdr-format-probe.log",L"w");
+        _wfopen_s(&logFile,L"hdr-hwnd-probe.log",L"w");
         staticProbe = argc > 1 && wcscmp(argv[1], L"--self-check") == 0;
         if (!staticProbe) {
             if (argc > 2) {
@@ -256,7 +237,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         cls.lpszClassName = L"FancyOsdDCompProbe";
         if (!RegisterClassW(&cls)) throw std::runtime_error("Window class registration failed");
         window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
-            WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP, cls.lpszClassName,
+            WS_EX_TRANSPARENT, cls.lpszClassName,
             L"Fancy OSD HDR probe", WS_POPUP, 0, 0, Width, Height,
             nullptr, nullptr, instance, nullptr);
         if (!window) throw std::runtime_error("Window creation failed");

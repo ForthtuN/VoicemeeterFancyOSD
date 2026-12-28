@@ -91,7 +91,7 @@ jobs:
           compression-level: 0
 
       - name: Build isolated HDR probe
-        if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'fix/hdr-format-probe'
+        if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'fix/hdr-hwnd-probe'
         shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
@@ -102,28 +102,19 @@ jobs:
           copy HdrProbe\README.md x64\Release\HDRProbe\README.md || exit /b 1
 
       - name: Attempt hidden DirectComposition self-check
-        if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'fix/hdr-format-probe'
+        if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'fix/hdr-hwnd-probe'
         shell: pwsh
         run: |
           $p = Start-Process -FilePath "$PWD\x64\Release\HDRProbe\HdrProbe.exe" -ArgumentList '--self-check' -WorkingDirectory "$PWD\x64\Release\HDRProbe" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Write-Warning "Hosted runner could not initialize/present the DirectComposition probe; return $($p.ExitCode). RTX HDR is untested." }
           else { Write-Host "Hidden DirectComposition draw/present succeeded. RTX HDR is untested." }
 
-      - name: Compare all four isolated probe modes
-        if: github.ref_name == 'fix/hdr-format-probe'
+      - name: Verify ordinary HWND swapchain and record SHA
+        if: github.ref_name == 'fix/hdr-hwnd-probe'
         shell: pwsh
         run: |
           $bin = Resolve-Path x64/Release/HDRProbe/HdrProbe.exe
-          foreach ($mode in @('BGRA-alpha','BGRA-opaque','FP16-alpha','FP16-opaque')) {
-            Remove-Item Env:FANCYOSD_PROBE_FP16,Env:FANCYOSD_PROBE_OPAQUE -ErrorAction SilentlyContinue
-            if ($mode.StartsWith('FP16')) { $env:FANCYOSD_PROBE_FP16='1' }
-            if ($mode.EndsWith('opaque')) { $env:FANCYOSD_PROBE_OPAQUE='1' }
-            $p = Start-Process $bin -ArgumentList '--self-check' -WorkingDirectory (Split-Path $bin) -Wait -PassThru
-            Write-Host "$mode exit=$($p.ExitCode)"
-            $log = Join-Path (Split-Path $bin) 'hdr-format-probe.log'
-            if (Test-Path $log) { Get-Content $log; Rename-Item $log "$mode.log" }
-            if ($p.ExitCode -ne 0) { Write-Warning "$mode unsupported by hosted runner; real GPU test needed." }
-          }
+          Get-Content x64/Release/HDRProbe/hdr-hwnd-probe.log
           Get-FileHash $bin | Format-List
 
       - name: Build isolated Windows x64 presentation backend
