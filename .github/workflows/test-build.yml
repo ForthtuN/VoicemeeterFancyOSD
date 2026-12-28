@@ -109,6 +109,24 @@ jobs:
           if ($p.ExitCode -ne 0) { Write-Warning "Hosted runner could not initialize/present the DirectComposition probe; return $($p.ExitCode). RTX HDR is untested." }
           else { Write-Host "Hidden DirectComposition draw/present succeeded. RTX HDR is untested." }
 
+      - name: Build isolated Windows x64 presentation backend
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir x64\Release\Presenter
+          cl /nologo /std:c++17 /EHsc /DUNICODE /D_UNICODE /W4 /MT /Fe:x64\Release\Presenter\FancyOsdPresenter.exe HdrProbe\Presenter.cpp /link /SUBSYSTEM:WINDOWS d3d11.lib dcomp.lib dxgi.lib user32.lib || exit /b 1
+
+      - name: Check native draw on runner and record candidate hashes
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path x64/Release/Presenter/FancyOsdPresenter.exe
+          $p = Start-Process $bin -ArgumentList '--self-check' -WorkingDirectory (Split-Path $bin) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Warning "Hosted Windows graphics backend unavailable: $($p.ExitCode). Live RTX HDR test required." }
+          else { Write-Host "Native hidden swap-chain present succeeded; this does not certify RTX HDR." }
+          Get-FileHash $bin,x64/Release/VoicemeeterFancyOsd.dll | Format-List
+
       - name: Upload test ZIP
         uses: actions/upload-artifact@v4
         with:

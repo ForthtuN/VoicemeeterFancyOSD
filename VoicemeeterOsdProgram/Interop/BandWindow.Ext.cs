@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Reflection;
@@ -52,6 +52,11 @@ public partial class BandWindow
             SetValue(IsClickThroughProperty, value);
             if (!IsLoaded) return;
             ToggleClickThrough(value);
+            if (Visibility == Visibility.Visible)
+            {
+                Hide();
+                Show();
+            }
         }
     }
 
@@ -174,6 +179,7 @@ public partial class BandWindow
         // if program recieve termination signal and the window is shown "Invalid window handle" exception is thrown
         // same exception if trying to dispose hwndSource manually
         // so it's better to dispose it manually on Exit event, catch exception, so Dispose() will not be called automatically
+        ResetPresenter();
         try
         {
             hwndSource?.Dispose();

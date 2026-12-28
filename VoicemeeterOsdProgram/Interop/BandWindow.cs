@@ -218,7 +218,8 @@ public partial class BandWindow : ContentControl, IWndProcObject
                 if ((bool)e.NewValue)
                 {
                     ApplyWindowStyles(bandWindow.Handle, wsEXToAdd: ExtendedWindowStyles.WS_EX_TOPMOST);
-                    ShowWindow(bandWindow.Handle, (int)ShowWindowCommands.ShowNoActivate);
+                    if (!bandWindow.presenting && bandWindow.Visibility == Visibility.Visible)
+                        ShowWindow(bandWindow.Handle, (int)ShowWindowCommands.ShowNoActivate);
                 }
                 else
                 {
@@ -452,6 +453,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
             return;
         }
 
+        ResetPresenter();
         _isRenderSourceInvalidated = true;
         _renderSourceInvalidationReason = string.IsNullOrWhiteSpace(reason) ? "unspecified" : reason;
         OnRenderSourceInvalidated(_renderSourceInvalidationReason);
@@ -704,6 +706,12 @@ public partial class BandWindow : ContentControl, IWndProcObject
         {
             _isVisibilityChanging = false;
         }
+        if (BeginPresenting())
+        {
+            // Do not show the owner or its layered WPF popup, even briefly.
+            OnShown();
+            return;
+        }
         if (TopMost)
         {
             SetWindowPos(Handle, new IntPtr(-1),
@@ -730,6 +738,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
     {
         if (!HasSourceCreated || _isVisibilityChanging)
             return;
+        EndPresenting();
         if (hwndSource != null)
         {
             ShowWindow(hwndSource.Handle, (int)ShowWindowCommands.Hide);
