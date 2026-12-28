@@ -62,7 +62,6 @@ public static partial class OsdWindowManager
             Activatable = false,
             TopMost = true,
             IsClickThrough = true,
-            UseHdrFriendlyOpaqueRenderer = options.UseHdrFriendlyOpaqueRenderer,
             ZBandID = GetTopMostZBandID()
         };
         win.CreateWindow();
@@ -93,6 +92,15 @@ public static partial class OsdWindowManager
     }
 
     public static void Init() { }
+
+    // The configuration file is loaded asynchronously after this manager is constructed.
+    // Apply the restart-only setting once that load is complete, before connecting to Voicemeeter.
+    internal static void ApplyLoadedRendererOption()
+    {
+        m_window.UseHdrFriendlyOpaqueRenderer = OptionsStorage.Osd.UseHdrFriendlyOpaqueRenderer;
+        RuntimeStateTrace.Write($"OSD renderer startup: hdrOpaqueRequested={m_window.UseHdrFriendlyOpaqueRenderer} interactable={OptionsStorage.Osd.IsInteractable}");
+    }
+
 
     public static void Show()
     {

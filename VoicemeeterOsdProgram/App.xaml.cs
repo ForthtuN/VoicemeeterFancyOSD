@@ -46,6 +46,7 @@ public partial class App : Application
         UpdateManager.DefaultOS = System.Runtime.InteropServices.OSPlatform.Windows;
 
         await optionsTask;
+        OsdWindowManager.ApplyLoadedRendererOption();
         RuntimeStateTrace.Write($"RenderMode active={RenderOptions.ProcessRenderMode}");
         var vmTask = VoicemeeterApiClient.InitAsync((int)OptionsStorage.Voicemeeter.InitializationDelay);
 

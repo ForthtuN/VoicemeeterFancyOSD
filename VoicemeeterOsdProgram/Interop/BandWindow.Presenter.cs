@@ -24,6 +24,14 @@ public partial class BandWindow
     private bool presenting;
     private bool rendererFailed;
     private bool busyBeforeHide;
+    private string lastPresentationMode;
+
+    private void TracePresentationMode(string mode)
+    {
+        if(lastPresentationMode == mode) return;
+        lastPresentationMode = mode;
+        RuntimeStateTrace.Write("OSD renderer path="+mode);
+    }
 
     public bool UseHdrFriendlyOpaqueRenderer { get; set; }
     protected bool IsOpaquePresenting => presenting;
@@ -32,7 +40,11 @@ public partial class BandWindow
     {
         if (!UseHdrFriendlyOpaqueRenderer || !IsClickThrough || rendererFailed ||
             Environment.GetEnvironmentVariable("FANCYOSD_WPF_RENDERER") == "1" ||
-            Environment.GetEnvironmentVariable("FANCYOSD_OPAQUE_PROBE") == "1") return false;
+            Environment.GetEnvironmentVariable("FANCYOSD_OPAQUE_PROBE") == "1")
+        {
+            TracePresentationMode(UseHdrFriendlyOpaqueRenderer ? "WPF (HDR mode inactive)" : "WPF (normal)");
+            return false;
+        }
         if (presenting) return true;
         try
         {
@@ -54,6 +66,7 @@ public partial class BandWindow
                 (_,_)=>CaptureNativeFrame(),Dispatcher);
             snapshotTimer.Start();
             CaptureNativeFrame();
+            if(presenting) TracePresentationMode("HDR opaque HWND presenter selected");
             return presenting;
         }
         catch (Exception e) { PresenterFailed(e); return false; }
@@ -126,5 +139,6 @@ public partial class BandWindow
     {
         RuntimeStateTrace.Write("Native presentation unavailable; falling back to WPF: "+e.Message);
         ResetPresenter(); rendererFailed=true;
+        TracePresentationMode("WPF (native renderer failed)");
     }
 }

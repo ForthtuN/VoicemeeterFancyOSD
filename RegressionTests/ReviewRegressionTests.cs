@@ -15,6 +15,26 @@ namespace RegressionTests;
 public class ReviewRegressionTests
 {
     [Fact]
+    public void ApplicationAppliesSavedRendererAfterConfigLoadBeforeVoicemeeterInit()
+    {
+        // This is a startup wiring guard over the actual entry point, rather than a second
+        // serialization test or a parallel mock implementation of the manager.
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "VoicemeeterOsdProgram", "App.xaml.cs")))
+            root = root.Parent;
+        Assert.NotNull(root);
+        var source = Path.Combine(root.FullName, "VoicemeeterOsdProgram");
+        var app = File.ReadAllText(Path.Combine(source, "App.xaml.cs"));
+        int load = app.IndexOf("await optionsTask;", StringComparison.Ordinal);
+        int apply = app.IndexOf("OsdWindowManager.ApplyLoadedRendererOption();", StringComparison.Ordinal);
+        int connect = app.IndexOf("VoicemeeterApiClient.InitAsync(", StringComparison.Ordinal);
+        Assert.True(load >= 0 && apply > load && connect > apply);
+        var manager = File.ReadAllText(Path.Combine(source, "Core", "OsdWindowManager.cs"));
+        Assert.Contains("m_window.UseHdrFriendlyOpaqueRenderer = OptionsStorage.Osd.UseHdrFriendlyOpaqueRenderer;", manager);
+        Assert.DoesNotContain("UseHdrFriendlyOpaqueRenderer = options.UseHdrFriendlyOpaqueRenderer,", manager);
+    }
+
+    [Fact]
     public void HdrOpaqueRendererIsOptInAndRoundTripsConfig()
     {
         var o = new OsdOptions();
