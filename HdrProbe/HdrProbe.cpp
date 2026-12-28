@@ -3,7 +3,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
-#include <d3d11.h>
+#include <d3d11_4.h>
+#include <presentation.h>
+#include <array>
 #include <dxgi1_6.h>
 #include <dcomp.h>
 #include <d2d1_1.h>
@@ -21,19 +23,23 @@ constexpr UINT_PTR PollTimer = 1;
 constexpr int ExitHotkey = 1;
 HWND window = nullptr;
 ComPtr<ID3D11Device> device;
-ComPtr<IDXGISwapChain1> chain;
+ComPtr<IPresentationManager> manager;
+ComPtr<IPresentationSurface> presSurface;
+std::array<ComPtr<ID3D11Texture2D>,3> textures;
+std::array<ComPtr<IPresentationBuffer>,3> buffers;
+struct OwnedHandle { HANDLE h=nullptr; ~OwnedHandle(){if(h) CloseHandle(h);} };
+OwnedHandle compHandle, lost, statistics;
+struct Unsupported : std::runtime_error { using std::runtime_error::runtime_error; };
+
 ComPtr<IDCompositionDevice> compositor;
 ComPtr<IDCompositionTarget> target;
 ComPtr<IDCompositionVisual> visual;
 ComPtr<ID2D1Factory1> d2d;
 ComPtr<ID2D1Device> d2dDevice;
-bool fp16=false, opaque=false;
 FILE* logFile=nullptr;
-DXGI_FORMAT Format() {return fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM;}
-DXGI_COLOR_SPACE_TYPE Space() {return fp16 ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;}
-D2D1_ALPHA_MODE Alpha() {return opaque ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED;}
-float Linear(float c) {return c<=.04045f? c/12.92f : std::pow((c+.055f)/1.055f,2.4f);}
-D2D1_COLOR_F Color(float r,float g,float b,float a=1.f) {return fp16 ? D2D1::ColorF(Linear(r),Linear(g),Linear(b),a) : D2D1::ColorF(r,g,b,a);}
+DXGI_FORMAT Format() {return DXGI_FORMAT_B8G8R8A8_UNORM;}
+D2D1_ALPHA_MODE Alpha() {return D2D1_ALPHA_MODE_PREMULTIPLIED;}
+D2D1_COLOR_F Color(float r,float g,float b,float a=1.f) {return D2D1::ColorF(r,g,b,a);}
 ComPtr<IDWriteFactory> writeFactory;
 ComPtr<IDWriteTextFormat> textFormat;
 using LoginFn = long (__stdcall*)();
@@ -64,55 +70,48 @@ void Check(HRESULT hr) {
 }
 
 void InitRenderer() {
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
-        &device, nullptr, nullptr);
-    if (FAILED(hr) && staticProbe) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
-        &device, nullptr, nullptr);
-    Check(hr);
-    ComPtr<IDXGIDevice> dxgiDevice;
-    Check(device.As(&dxgiDevice));
-    ComPtr<IDXGIAdapter> adapter;
-    Check(dxgiDevice->GetAdapter(&adapter));
-    ComPtr<IDXGIFactory2> factory;
-    Check(adapter->GetParent(IID_PPV_ARGS(&factory)));
-
-    DXGI_SWAP_CHAIN_DESC1 desc{};
-    desc.Width = Width; desc.Height = Height;
-    desc.Format = Format();
-    desc.SampleDesc.Count = 1;
-    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.BufferCount = 2;
-    desc.Scaling = DXGI_SCALING_STRETCH;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-    desc.AlphaMode = opaque ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
-    Check(factory->CreateSwapChainForComposition(device.Get(), &desc, nullptr, &chain));
-    ComPtr<IDXGISwapChain3> chain3;
-    Check(chain.As(&chain3));
-    UINT spaceFlags=0;
-    Check(chain3->CheckColorSpaceSupport(Space(), &spaceFlags));
-    if(logFile) fprintf(logFile,"swapchain format=%u space=%u alpha=%u presentFlags=%u\n",unsigned(Format()),unsigned(Space()),unsigned(desc.AlphaMode),spaceFlags);
-    if(!(spaceFlags & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) throw std::runtime_error("Requested swap-chain color space unsupported");
-    Check(chain3->SetColorSpace1(Space()));
-    for(UINT i=0;;++i) {
-        ComPtr<IDXGIOutput> out;
-        if(adapter->EnumOutputs(i,&out)!=S_OK) break;
-        ComPtr<IDXGIOutput6> out6;
-        if(FAILED(out.As(&out6))) continue;
-        DXGI_OUTPUT_DESC1 od{};
-        if(FAILED(out6->GetDesc1(&od))) continue;
-        UINT hw=0, fmt=0, cs=0;
-        HRESULT hwr=out6->CheckHardwareCompositionSupport(&hw);
-        HRESULT fmtr=out6->CheckOverlaySupport(Format(),device.Get(),&fmt);
-        HRESULT csr=out6->CheckOverlayColorSpaceSupport(Format(),Space(),device.Get(),&cs);
-        if(logFile) fprintf(logFile,"output=%ls bpc=%u space=%u hardware=0x%x (0x%08lX) format=0x%x (0x%08lX) colorspace=0x%x (0x%08lX)\n",od.DeviceName,od.BitsPerColor,unsigned(od.ColorSpace),hw,static_cast<unsigned long>(hwr),fmt,static_cast<unsigned long>(fmtr),cs,static_cast<unsigned long>(csr));
+    HRESULT deviceHr=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED |
+        D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
+        nullptr,0,D3D11_SDK_VERSION,&device,nullptr,nullptr);
+    if(FAILED(deviceHr)) throw Unsupported("No suitable hardware D3D11 device");
+    D3D11_FEATURE_DATA_DISPLAYABLE displayable{};
+    HRESULT hr=device->CheckFeatureSupport(D3D11_FEATURE_DISPLAYABLE,&displayable,sizeof(displayable));
+    if(logFile) fprintf(logFile,"displayable feature hr=0x%08lX supported=%d\n",static_cast<unsigned long>(hr),SUCCEEDED(hr)?displayable.DisplayableTexture:0);
+    if(FAILED(hr) || !displayable.DisplayableTexture) throw Unsupported("Displayable textures unavailable");
+    ComPtr<IPresentationFactory> factory;
+    Check(CreatePresentationFactory(device.Get(),IID_PPV_ARGS(&factory)));
+    bool supported=factory->IsPresentationSupported(), direct=factory->IsPresentationSupportedWithIndependentFlip();
+    if(logFile) fprintf(logFile,"presentation supported=%d independent_flip_supported=%d\n",supported,direct);
+    if(!supported || !direct) throw Unsupported("Composition presentation with independent flip unavailable");
+    Check(factory->CreatePresentationManager(&manager));
+    Check(manager->GetLostEvent(&lost.h));
+    Check(manager->GetPresentStatisticsAvailableEvent(&statistics.h));
+    Check(manager->EnablePresentStatisticsKind(PresentStatisticsKind_CompositionFrame,true));
+    Check(manager->EnablePresentStatisticsKind(PresentStatisticsKind_IndependentFlipFrame,true));
+    Check(manager->EnablePresentStatisticsKind(PresentStatisticsKind_PresentStatus,true));
+    Check(DCompositionCreateSurfaceHandle(COMPOSITIONOBJECT_ALL_ACCESS,nullptr,&compHandle.h));
+    Check(manager->CreatePresentationSurface(compHandle.h,&presSurface));
+    Check(presSurface->SetAlphaMode(DXGI_ALPHA_MODE_PREMULTIPLIED));
+    Check(presSurface->SetColorSpace(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
+    presSurface->SetTag(1);
+    for(size_t i=0;i<buffers.size();++i) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=Width;desc.Height=Height;desc.MipLevels=1;desc.ArraySize=1;
+        desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;
+        desc.Usage=D3D11_USAGE_DEFAULT;desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        desc.MiscFlags=D3D11_RESOURCE_MISC_SHARED|D3D11_RESOURCE_MISC_SHARED_NTHANDLE|D3D11_RESOURCE_MISC_SHARED_DISPLAYABLE;
+        Check(device->CreateTexture2D(&desc,nullptr,&textures[i]));
+        ComPtr<IDXGIResource1> resource;Check(textures[i].As(&resource));
+        OwnedHandle shared;Check(resource->CreateSharedHandle(nullptr,GENERIC_ALL,nullptr,&shared.h));
+        Check(manager->AddBufferFromSharedHandle(shared.h,&buffers[i]));
     }
-    if(logFile) fflush(logFile);
+    ComPtr<IDXGIDevice> dxgiDevice;Check(device.As(&dxgiDevice));
     Check(DCompositionCreateDevice(dxgiDevice.Get(), IID_PPV_ARGS(&compositor)));
     Check(compositor->CreateTargetForHwnd(window, TRUE, &target));
     Check(compositor->CreateVisual(&visual));
-    Check(visual->SetContent(chain.Get()));
+    ComPtr<IUnknown> content; Check(compositor->CreateSurfaceFromHandle(compHandle.h,&content));
+    Check(visual->SetContent(content.Get()));
     Check(target->SetRoot(visual.Get()));
     Check(compositor->Commit());
     Check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()));
@@ -123,11 +122,42 @@ void InitRenderer() {
         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 22.0f, L"en-us", &textFormat));
 }
 
-void Draw(float gain) {
+void DrainStats() {
+    if(WaitForSingleObject(lost.h,0)==WAIT_OBJECT_0) throw std::runtime_error("Presentation manager lost");
+    if(!logFile) return;
+    for(int count=0;count<64 && WaitForSingleObject(statistics.h,0)==WAIT_OBJECT_0;++count) {
+        ComPtr<IPresentStatistics> stat;
+        HRESULT hr=manager->GetNextPresentStatistics(&stat);
+        if(FAILED(hr)||!stat) break;
+        unsigned long long id=stat->GetPresentId();
+        switch(stat->GetKind()) {
+        case PresentStatisticsKind_CompositionFrame: {
+            ComPtr<ICompositionFramePresentStatistics> f; Check(stat.As(&f));
+            UINT n=0;const CompositionFrameDisplayInstance* instances=nullptr;
+            f->GetDisplayInstanceArray(&n,&instances);
+            for(UINT i=0;i<n;++i) fprintf(logFile,"id=%llu composition instanceKind=%u output=%u\n",id,unsigned(instances[i].instanceKind),instances[i].outputVidPnSourceId);
+            break;
+        }
+        case PresentStatisticsKind_IndependentFlipFrame:
+            fprintf(logFile,"id=%llu independent-flip\n",id);break;
+        case PresentStatisticsKind_PresentStatus: {
+            ComPtr<IPresentStatusStatistics> st;Check(stat.As(&st));
+            fprintf(logFile,"id=%llu status=%u\n",id,unsigned(st->GetPresentStatus()));break;
+        }
+        default: break;
+        }
+    }
+    fflush(logFile);
+}
+bool Draw(float gain) {
     // The WPF DLL is deliberately not loaded in this process.
     // Reacquire the current back buffer and release it before presenting.
     ComPtr<IDXGISurface> surface;
-    Check(chain->GetBuffer(0, IID_PPV_ARGS(&surface)));
+    DrainStats();
+    size_t index=0;
+    while(index<buffers.size() && !buffers[index]->IsAvailable()) ++index;
+    if(index==buffers.size()) return false;
+    Check(textures[index].As(&surface));
     ComPtr<ID2D1DeviceContext> rt;
     Check(d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &rt));
     ComPtr<ID2D1Bitmap1> bitmap;
@@ -146,7 +176,7 @@ void Draw(float gain) {
     if (progress < 0.f) progress = 0.f;
     if (progress > 1.f) progress = 1.f;
     rt->BeginDraw();
-    rt->Clear(opaque ? Color(.06f,.06f,.08f) : Color(0.f,0.f,0.f,0.f));
+    rt->Clear(Color(0.f,0.f,0.f,0.f));
     rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, Width, Height), 12, 12), background.Get());
     rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt->DrawText(label, static_cast<UINT32>(wcslen(label)), textFormat.Get(),
@@ -156,12 +186,15 @@ void Draw(float gain) {
     Check(rt->EndDraw());
     rt->SetTarget(nullptr); bitmap.Reset();
     bar.Reset(); dim.Reset(); text.Reset(); background.Reset(); rt.Reset(); surface.Reset();
-    Check(chain->Present(1, 0));
-    if(logFile) {fprintf(logFile,"present tick=%llu\n",GetTickCount64());fflush(logFile);}
+    Check(presSurface->SetBuffer(buffers[index].Get()));
+    auto presentId=manager->GetNextPresentId();
+    Check(manager->Present());
+    if(logFile) {fprintf(logFile,"present id=%llu tick=%llu\n",presentId,GetTickCount64());fflush(logFile);}
+    return true;
 }
 
-void Reveal(float gain) {
-    Draw(gain);
+bool Reveal(float gain) {
+    if(!Draw(gain)) return false;
     POINT origin{0,0};
     MONITORINFO mi{sizeof(mi)};
     if (!GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi))
@@ -170,14 +203,16 @@ void Reveal(float gain) {
         mi.rcMonitor.top + 20, Width, Height, SWP_NOACTIVATE | SWP_SHOWWINDOW))
         throw std::runtime_error("Show failed");
     hideAt = GetTickCount64() + 2000;
+    return true;
 }
 
 void Poll() {
+    DrainStats();
     auto now = GetTickCount64();
     if (remote.loggedIn && remote.dirty() >= 0) {
         float gain;
         if (remote.gain(parameter.data(), &gain) == 0 && std::isfinite(gain)) {
-            if (haveGain && std::fabs(gain - lastGain) >= 0.025f) Reveal(gain);
+            if (haveGain && std::fabs(gain - lastGain) >= 0.025f && !Reveal(gain)) return;
             lastGain = gain;
             haveGain = true;
         }
@@ -198,7 +233,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == PollTimer) {
             try { Poll(); }
-            catch (...) { DestroyWindow(hwnd); }
+            catch (const std::exception& e) { if(logFile) {fprintf(logFile,"runtime error: %s\n",e.what());fflush(logFile);} DestroyWindow(hwnd); }
         }
         return 0;
     case WM_DESTROY:
@@ -236,9 +271,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!argv) return 1;
     int result = 0;
     try {
-        fp16=GetEnvironmentVariableW(L"FANCYOSD_PROBE_FP16",nullptr,0)>0;
-        opaque=GetEnvironmentVariableW(L"FANCYOSD_PROBE_OPAQUE",nullptr,0)>0;
-        _wfopen_s(&logFile,L"hdr-format-probe.log",L"w");
+        _wfopen_s(&logFile,L"hdr-displayable-probe.log",L"w");
         staticProbe = argc > 1 && wcscmp(argv[1], L"--self-check") == 0;
         if (!staticProbe) {
             if (argc > 2) {
@@ -263,7 +296,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         InitRenderer();
         if (staticProbe) {
             // Hidden self-check: graphics init, draw and present; CI cannot verify RTX HDR.
-            Draw(-20.f);
+            if(!Draw(-20.f)) throw std::runtime_error("No presentation buffer available");
+            Sleep(100); DrainStats();
             DestroyWindow(window);
         } else {
             if (!RegisterHotKey(window, ExitHotkey, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F12))
@@ -279,6 +313,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             }
             if (rc < 0) result = 1;
         }
+    } catch (const Unsupported& e) {
+        if(logFile) fprintf(logFile,"unsupported: %s\n",e.what());
+        if (!staticProbe) MessageBoxA(nullptr,e.what(),"Displayable surface not supported",MB_OK|MB_ICONINFORMATION);
+        if(window && IsWindow(window)) DestroyWindow(window);
+        result=3;
     } catch (const std::exception& e) {
         if(logFile) fprintf(logFile,"error: %s\n",e.what());
         if (!staticProbe) MessageBoxA(nullptr, e.what(), "Fancy OSD HDR probe", MB_OK | MB_ICONERROR);
