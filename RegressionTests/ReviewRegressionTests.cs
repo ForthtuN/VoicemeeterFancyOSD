@@ -298,6 +298,100 @@ public class ReviewRegressionTests
         Assert.True(begin >= 0 && blocked > begin && show > blocked);
     }
 
+    [Fact]
+    public void SingleInstanceOwnershipRunsOnStaAndReleasesAfterWpf()
+    {
+        var program = ProductSource("Program.cs");
+        int worker = program.IndexOf("Thread thread = new(", StringComparison.Ordinal);
+        int start = program.IndexOf("AppLifeManager.Start(args,", StringComparison.Ordinal);
+        Assert.True(worker >= 0 && start > worker);
+        Assert.DoesNotContain("AppLifeManager.IsAlreadyRunning", program);
+        var life = ProductSource("AppLifeManager.cs");
+        Assert.Contains("new Mutex(false, Program.UniqueName)", life);
+        Assert.Contains("if (!Helpers.SingleInstanceGate.TryAcquire(mutex))", life);
+        Assert.Contains("if (args.Length == 0) args = [ArgsHandler.Args.OpenSettings];", life);
+        int run = life.IndexOf("action();", StringComparison.Ordinal);
+        int release = life.IndexOf("mutex.ReleaseMutex();", StringComparison.Ordinal);
+        Assert.True(run >= 0 && release > run);
+    }
+
+    [Fact]
+    public void FileWatcherWaitsForInitializationAndIgnoresShutdownCancellation()
+    {
+        var source = ProductSource("Helpers/ListInFile.cs");
+        Assert.Contains("m_initTask = Init();", source);
+        int init = source.IndexOf("await m_initTask;", StringComparison.Ordinal);
+        int disable = source.IndexOf("watcher.EnableRaisingEvents = false;", StringComparison.Ordinal);
+        Assert.True(init >= 0 && disable > init);
+        Assert.Contains("m_disp.InvokeAsync(new Func<Task>", source);
+        Assert.Contains(".Task.Unwrap()", source);
+        Assert.Contains("catch (OperationCanceledException) when (m_disp.HasShutdownStarted || m_disp.HasShutdownFinished)", source);
+    }
+
+    [Fact]
+    public void UserPreferencesAndDisplayChangesMarshalBeforeWpfAccess()
+    {
+        var source = ProductSource("UiControls/OSD/OsdWindow.cs");
+        foreach (var method in new[] { "OnDispSettChanged", "OnUserPrefChanged" })
+        {
+            int begin = source.IndexOf("private void " + method + "(", StringComparison.Ordinal);
+            int shutdown = source.IndexOf("Dispatcher.HasShutdownStarted", begin, StringComparison.Ordinal);
+            int access = source.IndexOf("Dispatcher.CheckAccess()", begin, StringComparison.Ordinal);
+            int update = source.IndexOf("UpdatePos();", begin, StringComparison.Ordinal);
+            Assert.True(begin >= 0 && shutdown > begin && access > shutdown && update > access);
+            Assert.Contains("Dispatcher.BeginInvoke(new Action(() => " + method, source[begin..update]);
+        }
+    }
+
+    [Fact]
+    public void ClickThroughChecksRenderSourceBeforeNativeStyleAccess()
+    {
+        var source = ProductSource("Interop/BandWindow.Ext.cs");
+        int begin = source.IndexOf("private void ToggleClickThrough(", StringComparison.Ordinal);
+        int state = source.IndexOf("if (presenterShuttingDown || !HasSourceCreated) return;", begin, StringComparison.Ordinal);
+        int handle = source.IndexOf("hwndSource?.Handle ?? IntPtr.Zero", begin, StringComparison.Ordinal);
+        int style = source.IndexOf("GetWindowLongPtrChecked(hWndSrc", begin, StringComparison.Ordinal);
+        Assert.True(begin >= 0 && state > begin && handle > state && style > handle);
+        Assert.Contains("!IsWindow(hWndSrc)", source[handle..style]);
+    }
+
+    [Fact]
+    public void RenderSourceCreationAndNativeStyleUpdatesRejectRetiredHandles()
+    {
+        var source = ProductSource("Interop/BandWindow.cs");
+        Assert.Contains("if (!HasSourceCreated || owner == IntPtr.Zero || !IsWindow(owner)) return false;", source);
+        Assert.Contains("if (presenterShuttingDown || Handle != ownerHwnd || !IsWindow(ownerHwnd)) return;", source);
+        Assert.Contains("if (!EnsureRenderSource()) return;", source);
+        Assert.Contains("bandWindow.HasSourceCreated && !bandWindow.presenterShuttingDown && IsWindow(bandWindow.Handle)", source);
+        Assert.Contains("catch (Win32Exception ex) when (ex.NativeErrorCode == 1400)", ProductSource("Interop/NativeMethods.cs"));
+        Assert.Contains("catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1400)", ProductSource("Interop/BandWindow.Ext.cs"));
+    }
+
+    [Fact]
+    public void TransientMonitorLossKeepsLastValidWindowGeometry()
+    {
+        var provider = ProductSource("Core/ScrWorkingAreaProvider.cs");
+        Assert.Contains("if (scr is null) return Rect.Empty;", provider);
+        Assert.Contains("wArea.Width <= marginH * 2 || wArea.Height <= marginV * 2", provider);
+        var osd = ProductSource("UiControls/OSD/OsdWindow.cs");
+        int guard = osd.IndexOf("if (workingArea.IsEmpty) return;", StringComparison.Ordinal);
+        int assignment = osd.IndexOf("m_workingArea = workingArea;", StringComparison.Ordinal);
+        Assert.True(guard >= 0 && assignment > guard);
+        Assert.Contains("if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return;", ProductSource("UiControls/Settings/SettingsWindow.xaml.cs"));
+    }
+
+    [Fact]
+    public void ShutdownCallbacksDoNotDispatchSynchronouslyToRetiredUi()
+    {
+        var program = ProductSource("Program.cs");
+        Assert.Contains("app is null || app.Dispatcher.HasShutdownStarted || app.Dispatcher.HasShutdownFinished", program);
+        Assert.DoesNotContain("wpf_app?.Dispatcher.Invoke", program);
+        var tray = ProductSource("UiControls/Tray/TrayIcon.xaml.cs");
+        Assert.Contains("dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished", tray);
+        Assert.Contains("dispatcher.BeginInvoke(new Action(() => NotifyIcon?.Dispose()))", tray);
+        Assert.DoesNotContain("App.Current.Dispatcher.Invoke", tray);
+    }
+
     private static void OnSta(Action action)
     {
         ExceptionDispatchInfo failure = null;

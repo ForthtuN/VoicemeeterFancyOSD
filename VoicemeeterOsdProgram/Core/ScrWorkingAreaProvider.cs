@@ -21,11 +21,14 @@ public class ScrWorkingAreaProvider
         const double defVertPercent = defMargin / defHeight;
 
         var scr = ScreenProvider?.MainScreen ?? Screen.PrimaryScreen;
+        if (scr is null) return Rect.Empty;
         var resolution = scr.Bounds;
         double marginH = (resolution.Width >= defWidth) ? defMargin : resolution.Width * defHorPercent;
         double marginV = (resolution.Height >= defHeight) ? defMargin : resolution.Height * defVertPercent;
 
         var wArea = scr.WorkingArea;
+        if (wArea.IsEmpty || wArea.Width <= marginH * 2 || wArea.Height <= marginV * 2)
+            return Rect.Empty;
         wArea.Width -= marginH * 2;
         wArea.Height -= marginV * 2;
         wArea.X += marginH;

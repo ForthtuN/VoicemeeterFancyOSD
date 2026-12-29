@@ -67,7 +67,19 @@ public partial class TrayIcon : Window
 
     private void Destroy()
     {
-        App.Current.Dispatcher.Invoke(() => NotifyIcon?.Dispose());
+        // This is a fatal-exception callback. Never block a crashing background
+        // thread waiting for the UI, which may itself be shutting down.
+        var dispatcher = Dispatcher;
+        if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
+        try
+        {
+            if (dispatcher.CheckAccess()) NotifyIcon?.Dispose();
+            else dispatcher.BeginInvoke(new Action(() => NotifyIcon?.Dispose()));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Tray cleanup skipped: {ex.Message}");
+        }
     }
 
 #if DEBUG

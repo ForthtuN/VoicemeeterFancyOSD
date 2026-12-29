@@ -144,22 +144,30 @@ public partial class BandWindow
 
     private void ToggleClickThrough(bool isEnabled)
     {
+        if (presenterShuttingDown || !HasSourceCreated) return;
         var hWnd = Handle;
-        var hWndSrc = hwndSource.Handle;
-        if ((hWnd == IntPtr.Zero) || (hWndSrc == IntPtr.Zero) || !HasSourceCreated) return;
+        var hWndSrc = hwndSource?.Handle ?? IntPtr.Zero;
+        if (hWnd == IntPtr.Zero || hWndSrc == IntPtr.Zero || !IsWindow(hWndSrc)) return;
 
-        int stylesSrc = GetWindowLongPtrChecked(hWndSrc, (int)GetWindowLongFields.GWL_EXSTYLE).ToInt32();
-        var t = (int)ExtendedWindowStyles.WS_EX_TRANSPARENT;
-        if (isEnabled)
+        try
         {
-            stylesSrc |= t;
-        }
-        else
-        {
-            stylesSrc &= ~t;
-        }
+            int stylesSrc = GetWindowLongPtrChecked(hWndSrc, (int)GetWindowLongFields.GWL_EXSTYLE).ToInt32();
+            var t = (int)ExtendedWindowStyles.WS_EX_TRANSPARENT;
+            if (isEnabled)
+            {
+                stylesSrc |= t;
+            }
+            else
+            {
+                stylesSrc &= ~t;
+            }
 
-        SetWindowLongPtrChecked(hWndSrc, (int)GetWindowLongFields.GWL_EXSTYLE, stylesSrc);
+            SetWindowLongPtrChecked(hWndSrc, (int)GetWindowLongFields.GWL_EXSTYLE, stylesSrc);
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1400)
+        {
+            // Render HWND was retired; CreateRenderSource uses the current property value.
+        }
         //SetLayeredWindowAttributes(hWnd, 0, 255, LWA_ALPHA);
         //UpdateLayeredWindow(hWnd, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero, LWA_ALPHA);
         /*SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, SWP.NOMOVE | SWP.NOSIZE | SWP.NOZORDER |

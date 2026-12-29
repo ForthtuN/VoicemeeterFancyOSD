@@ -824,12 +824,20 @@ public static partial class NativeMethods
         var rws = (uint)wsToRemove;
         var awsex = (uint)wsEXToAdd;
         var rwsex = (uint)wsEXToRemove;
-        var style = (long)GetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_STYLE);
-        var exstyle = (long)GetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_EXSTYLE);
-        style |= aws; style &= ~rws;
-        exstyle |= awsex; exstyle &= ~rwsex;
-        SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_STYLE, new IntPtr(unchecked((int)style)));
-        SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_EXSTYLE, new IntPtr(unchecked((int)exstyle)));
+        if (!IsWindow(hWnd)) return;
+        try
+        {
+            var style = (long)GetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_STYLE);
+            var exstyle = (long)GetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_EXSTYLE);
+            style |= aws; style &= ~rws;
+            exstyle |= awsex; exstyle &= ~rwsex;
+            SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_STYLE, new IntPtr(unchecked((int)style)));
+            SetWindowLongPtrChecked(hWnd, (int)GetWindowLongFields.GWL_EXSTYLE, new IntPtr(unchecked((int)exstyle)));
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1400)
+        {
+            // ERROR_INVALID_WINDOW_HANDLE: the target retired during a native style change.
+        }
     }
 
     internal static IntPtr GetWindowLongPtrChecked(IntPtr hWnd, int nIndex)

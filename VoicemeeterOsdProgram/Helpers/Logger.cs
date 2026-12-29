@@ -100,10 +100,18 @@ public class Logger : IDisposable, IAsyncDisposable
         var max = MaxLogFiles;
         if (max == 0) return;
 
-        var files = Directory.GetFiles(FolderPath, "*.log", SearchOption.TopDirectoryOnly);
-        if (files.Length <= max) return;
-
-        var oldestFiles = files.OrderBy(f => File.GetLastWriteTime(f)).Take(files.Length - (int)max);
+        string[] oldestFiles;
+        try
+        {
+            var files = Directory.GetFiles(FolderPath, "*.log", SearchOption.TopDirectoryOnly);
+            if (files.Length <= max) return;
+            oldestFiles = files.OrderBy(f => File.GetLastWriteTime(f)).Take(files.Length - (int)max).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Log retention skipped: {ex.Message}");
+            return;
+        }
         foreach (var f in oldestFiles)
         {
             try

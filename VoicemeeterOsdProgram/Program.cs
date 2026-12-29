@@ -28,11 +28,6 @@ public class Program
 
         ArgsHandler.HandleSpecial(args);
 
-        if (AppLifeManager.IsAlreadyRunning && (args.Length == 0))
-        {
-            args = [ArgsHandler.Args.OpenSettings];
-        }
-
         Thread thread = new(() =>
         {
             ComponentDispatcher.ThreadFilterMessage += OnTerminationSignal;
@@ -55,10 +50,10 @@ public class Program
         if ((msg.message == (int)WindowMessage.WM_CLOSE) || (msg.message == (int)WindowMessage.WM_QUIT))
         {
             Debug.WriteLine("TERMINATION SIGNAL RECEIVED");
-            wpf_app?.Dispatcher.Invoke(() =>
-            {
-                wpf_app.Shutdown();
-            });
+            // ThreadFilterMessage runs on the STA thread that owns the application.
+            var app = wpf_app;
+            if (app is null || app.Dispatcher.HasShutdownStarted || app.Dispatcher.HasShutdownFinished) return;
+            app.Shutdown();
         }
     }
 

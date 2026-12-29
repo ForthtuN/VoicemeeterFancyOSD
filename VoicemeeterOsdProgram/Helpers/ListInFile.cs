@@ -13,13 +13,14 @@ public class ListInFile : IEnumerable<string>
 {
     private List<string> m_list = new();
     private FileSystemWatcher m_watcher;
+    private readonly Task m_initTask;
     private PeriodicTimerExt m_timer = new(TimeSpan.FromSeconds(1));
     private Dispatcher m_disp = Dispatcher.CurrentDispatcher;
 
     public ListInFile(string filePath)
     {
         FilePath = filePath;
-        _ = Init();
+        m_initTask = Init();
     }
 
    private async Task Init()
@@ -43,15 +44,32 @@ public class ListInFile : IEnumerable<string>
 
     public async Task<bool> TryWriteAsync()
     {
+        try { await m_initTask; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Fullscreen list initialization failed: {ex.Message}");
+            return false;
+        }
         bool result = false;
-        m_watcher.EnableRaisingEvents = false;
+        var watcher = m_watcher;
         try
         {
+            if (watcher != null) watcher.EnableRaisingEvents = false;
             await WriteAsync();
             result = true;
         }
         catch { }
-        m_watcher.EnableRaisingEvents = true;
+        finally
+        {
+            try
+            {
+                if (watcher != null) watcher.EnableRaisingEvents = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Fullscreen list watcher could not resume: {ex.Message}");
+            }
+        }
         return result;
     }
 
@@ -133,15 +151,25 @@ public class ListInFile : IEnumerable<string>
 
     private async void OnFileChange(object sender, FileSystemEventArgs e)
     {
-        await m_disp.Invoke(async () =>
+        if (m_disp.HasShutdownStarted || m_disp.HasShutdownFinished) return;
+        try
         {
-            m_timer.Start();
-            if (await m_timer.WaitForNextTickAsync())
+            await m_disp.InvokeAsync(new Func<Task>(async () =>
             {
-                m_timer.Stop();
-                await TryReadAsync();
-            }
-        });
+                if (m_disp.HasShutdownStarted || m_disp.HasShutdownFinished) return;
+                m_timer.Start();
+                if (await m_timer.WaitForNextTickAsync())
+                {
+                    m_timer.Stop();
+                    if (!m_disp.HasShutdownStarted && !m_disp.HasShutdownFinished)
+                        await TryReadAsync();
+                }
+            })).Task.Unwrap();
+        }
+        catch (OperationCanceledException) when (m_disp.HasShutdownStarted || m_disp.HasShutdownFinished)
+        {
+            // Dispatcher can abort a queued file notification during shutdown.
+        }
     }
 
     public IEnumerator GetEnumerator() => m_list.GetEnumerator();

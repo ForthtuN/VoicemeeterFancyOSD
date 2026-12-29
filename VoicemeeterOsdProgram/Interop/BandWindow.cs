@@ -72,7 +72,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
     {
         if (d is BandWindow bandWindow)
         {
-            if (bandWindow.HasSourceCreated)
+            if (bandWindow.HasSourceCreated && !bandWindow.presenterShuttingDown && IsWindow(bandWindow.Handle))
             {
                 if ((bool)e.NewValue)
                 {
@@ -213,7 +213,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
     {
         if (d is BandWindow bandWindow)
         {
-            if (bandWindow.HasSourceCreated)
+            if (bandWindow.HasSourceCreated && !bandWindow.presenterShuttingDown && IsWindow(bandWindow.Handle))
             {
                 if ((bool)e.NewValue)
                 {
@@ -383,7 +383,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
 
         hookManager.OnHwndCreated(hWnd);
         CreateRenderSource(hWnd);
-        HasSourceCreated = true;
+        HasSourceCreated = Handle == hWnd && IsWindow(hWnd);
     }
 
     private void CreateRenderSource(IntPtr ownerHwnd)
@@ -401,6 +401,10 @@ public partial class BandWindow : ContentControl, IWndProcObject
             }
             hwndSource = null;
         }
+
+        // Disposing the old render source can pump native messages. Recheck
+        // the owner before constructing a new source against it.
+        if (presenterShuttingDown || Handle != ownerHwnd || !IsWindow(ownerHwnd)) return;
 
         // Diagnostic opt-in: keep the actual WPF OSD, but remove the layered render surface.
         bool opaqueProbe = Environment.GetEnvironmentVariable("FANCYOSD_OPAQUE_PROBE") == "1";
@@ -428,22 +432,27 @@ public partial class BandWindow : ContentControl, IWndProcObject
         UpdateDpiScale(GetDpiForWindow(ownerHwnd) / 96.0);
     }
 
-    private void EnsureRenderSource()
+    private bool EnsureRenderSource()
     {
+        IntPtr owner = Handle;
+        if (!HasSourceCreated || owner == IntPtr.Zero || !IsWindow(owner)) return false;
         IntPtr renderHwnd = hwndSource?.Handle ?? IntPtr.Zero;
         if (!_isRenderSourceInvalidated && renderHwnd != IntPtr.Zero && IsWindow(renderHwnd))
         {
-            return;
+            return true;
         }
 
         string reason = _isRenderSourceInvalidated
             ? _renderSourceInvalidationReason ?? "render-source-invalidated"
             : "native-render-hwnd-invalid";
         IntPtr oldHandle = renderHwnd;
-        CreateRenderSource(Handle);
+        CreateRenderSource(owner);
+        if (presenterShuttingDown || owner != Handle || !IsWindow(owner) ||
+            hwndSource is null || !IsWindow(hwndSource.Handle)) return false;
         _isRenderSourceInvalidated = false;
         _renderSourceInvalidationReason = null;
         OnRenderSourceRecreated(oldHandle, hwndSource?.Handle ?? IntPtr.Zero, reason);
+        return true;
     }
 
     private bool restoreAfterDisplayChange;
@@ -722,7 +731,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
     {
         if (presenterShuttingDown || resettingPresenter || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
         if (!HasSourceCreated) CreateWindow();
-        EnsureRenderSource();
+        if (!EnsureRenderSource()) return;
         if (_isVisibilityChanging) return;
         _isVisibilityChanging = true;
         try

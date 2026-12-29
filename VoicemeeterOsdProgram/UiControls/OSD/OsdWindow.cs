@@ -121,7 +121,10 @@ public class OsdWindow : BandWindow
 
     private void UpdateWorkingArea()
     {
-        m_workingArea = Globals.Osd.workingAreaProvider.GetWokringArea();
+        var workingArea = Globals.Osd.workingAreaProvider.GetWokringArea();
+        // Keep the last valid geometry during a transient monitor topology change.
+        if (workingArea.IsEmpty) return;
+        m_workingArea = workingArea;
 
         var dpi = DpiHelper.GetDpiFromPoint(new Point(m_workingArea.X, m_workingArea.Y));
         m_workingArea.Width /= dpi.DpiScaleX;
@@ -193,6 +196,12 @@ public class OsdWindow : BandWindow
 
     private void OnUserPrefChanged(object sender, UserPreferenceChangedEventArgs e)
     {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnUserPrefChanged(sender, e)));
+            return;
+        }
         Logger?.Log("System User Preferences changed, updating OSD");
         UpdatePos();
     }

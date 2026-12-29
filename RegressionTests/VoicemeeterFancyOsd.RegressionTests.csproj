@@ -21,6 +21,7 @@
     <Compile Include="..\VoicemeeterOsdProgram\Core\VoicemeeterRecoveryPolicy.cs" Link="Product\VoicemeeterRecoveryPolicy.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Helpers\GpuTdrEventClassifier.cs" Link="Product\GpuTdrEventClassifier.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Helpers\Logger.cs" Link="Product\Logger.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\Helpers\SingleInstanceGate.cs" Link="Product\SingleInstanceGate.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Helpers\ZipFileExtensions.cs" Link="Product\ZipFileExtensions.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Updater\UpdaterFileInstaller.cs" Link="Product\UpdaterFileInstaller.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Options\OptionsBase.cs" Link="Product\OptionsBase.cs" />

@@ -13,8 +13,6 @@ namespace VoicemeeterOsdProgram;
 
 public static class AppLifeManager
 {
-    private static Mutex m_mutex = new(true, Program.UniqueName);
-    private static bool? m_isLareadyRunning;
     private static Dispatcher m_dispatcher;
     private static Channel<string[]> m_argsChannel = Channel.CreateUnbounded<string[]>(new() {
         SingleReader = true,
@@ -23,26 +21,27 @@ public static class AppLifeManager
 
     public static string[] appArgs = Array.Empty<string>();
 
-    public static bool IsAlreadyRunning
-    {
-        get
-        {
-            m_isLareadyRunning ??= !m_mutex.WaitOne(0, false);
-            return m_isLareadyRunning.Value;
-        }
-    }
-
     public static void Start(string[] args, Action action)
     {
-        if (IsAlreadyRunning)
+        // Acquire and release on the same long-lived STA thread that runs WPF.
+        using var mutex = new Mutex(false, Program.UniqueName);
+        if (!Helpers.SingleInstanceGate.TryAcquire(mutex))
         {
+            if (args.Length == 0) args = [ArgsHandler.Args.OpenSettings];
             SendArgsToFirstInstance(args);
             Environment.Exit(0);
+            return;
         }
-        appArgs = args;
-        m_dispatcher = Dispatcher.CurrentDispatcher;
-
-        action();
+        try
+        {
+            appArgs = args;
+            m_dispatcher = Dispatcher.CurrentDispatcher;
+            action();
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
     }
 
     public static void CloseDuplicates()

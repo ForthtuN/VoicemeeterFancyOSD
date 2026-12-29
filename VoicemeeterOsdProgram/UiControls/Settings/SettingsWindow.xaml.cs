@@ -77,6 +77,8 @@ public partial class SettingsWindow : Window
         var chosen = corners.Select(Screen.FromPoint).GroupBy(s => s)
             .OrderByDescending(g => g.Count()).First().Key;
         var area = chosen.WorkingArea;
+        // The helper always returns a Screen, but native monitor info can vanish during hotplug.
+        if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return;
         NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, (int)area.Left, (int)area.Top,
             0, 0, SWP.NOSIZE | SWP.NOZORDER | SWP.NOACTIVATE);
     }
