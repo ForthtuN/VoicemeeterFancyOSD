@@ -180,6 +180,12 @@ public class OsdWindow : BandWindow
     }
     private void OnDispSettChanged(object sender, EventArgs e)
     {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnDispSettChanged(sender, e)));
+            return;
+        }
         Logger?.Log("System Display Settings changed, updating OSD");
         InvalidateRenderSource("SystemEvents.DisplaySettingsChanged");
         UpdatePos();

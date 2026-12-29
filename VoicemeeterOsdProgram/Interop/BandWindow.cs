@@ -450,6 +450,12 @@ public partial class BandWindow : ContentControl, IWndProcObject
 
     public void InvalidateRenderSource(string reason)
     {
+        if (presenterShuttingDown || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => InvalidateRenderSource(reason)));
+            return;
+        }
         bool displayChange = reason == "WM_DISPLAYCHANGE" || reason == "WM_DWMCOMPOSITIONCHANGED" ||
             reason == "SystemEvents.DisplaySettingsChanged";
         // An explicit GPU loss/recovery invalidation must never restore a window automatically.
@@ -460,16 +466,18 @@ public partial class BandWindow : ContentControl, IWndProcObject
         }
 
         bool restore = displayChange && presenting && Visibility == Visibility.Visible;
-        ResetPresenter();
+        // Publish invalidation before teardown can pump a nested WndProc.
         _isRenderSourceInvalidated = true;
         _renderSourceInvalidationReason = string.IsNullOrWhiteSpace(reason) ? "unspecified" : reason;
+        restoreAfterDisplayChange = restore;
+        ResetPresenter();
         OnRenderSourceInvalidated(_renderSourceInvalidationReason);
-        if (restore)
+        if (restoreAfterDisplayChange)
         {
-            restoreAfterDisplayChange = true;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!restoreAfterDisplayChange) return;
+                if (!restoreAfterDisplayChange || presenterShuttingDown ||
+                    Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 restoreAfterDisplayChange = false;
                 if (_isRenderSourceInvalidated && Visibility == Visibility.Visible && !presenting)
                     Show();
@@ -712,6 +720,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
 
     public void Show()
     {
+        if (presenterShuttingDown || resettingPresenter || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
         if (!HasSourceCreated) CreateWindow();
         EnsureRenderSource();
         if (_isVisibilityChanging) return;
@@ -730,6 +739,9 @@ public partial class BandWindow : ContentControl, IWndProcObject
             OnShown();
             return;
         }
+        // A display/GPU invalidation during native startup must not expose
+        // the retired WPF surface; the existing display-only restore handles it.
+        if (_isRenderSourceInvalidated || presenterShuttingDown) return;
         if (TopMost)
         {
             SetWindowPos(Handle, new IntPtr(-1),

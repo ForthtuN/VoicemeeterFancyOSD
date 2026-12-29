@@ -24,6 +24,8 @@ public partial class BandWindow
     private bool presenting;
     private bool rendererFailed;
     private bool busyBeforeHide;
+    private bool resettingPresenter;
+    private bool presenterShuttingDown;
     private string lastPresentationMode;
 
     private void TracePresentationMode(string mode)
@@ -46,7 +48,9 @@ public partial class BandWindow
                 UseHdrFriendlyOpaqueRenderer ? "WPF (HDR mode inactive)" : "WPF (normal)");
             return false;
         }
+        if (presenterShuttingDown || resettingPresenter) return false;
         if (presenting) return true;
+        Process activePresenter = null;
         try
         {
             if (presenter == null)
@@ -58,46 +62,74 @@ public partial class BandWindow
                     UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, WorkingDirectory=dir
                 });
             }
-            if (presenter == null || presenter.HasExited) throw new IOException("Native presenter exited");
+            activePresenter = presenter;
+            // Process.Start itself can pump a display/shutdown callback before
+            // the new Process reference has been assigned.
+            if (_isRenderSourceInvalidated || presenterShuttingDown)
+            {
+                ResetPresenter();
+                return false;
+            }
+            if (activePresenter == null || activePresenter.HasExited) throw new IOException("Native presenter exited");
             presenting=true;
             ShowWindow(Handle, (int)ShowWindowCommands.Hide);
+            if(!presenting || !ReferenceEquals(presenter, activePresenter)) return false;
             if(hwndSource!=null) ShowWindow(hwndSource.Handle, (int)ShowWindowCommands.Hide);
+            if(!presenting || !ReferenceEquals(presenter, activePresenter)) return false;
             lastSent=null; // A hidden or newly started window must be shown even for unchanged content.
             snapshotTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(33),DispatcherPriority.Render,
                 (_,_)=>CaptureNativeFrame(),Dispatcher);
             snapshotTimer.Start();
+            if(!presenting || !ReferenceEquals(presenter, activePresenter)) return false;
             CaptureNativeFrame(initialCapture: true);
             if(presenting) TracePresentationMode("HDR opaque HWND presenter selected");
             return presenting;
         }
-        catch (Exception e) { PresenterFailed(e); return false; }
+        catch (Exception e)
+        {
+            if (activePresenter == null || ReferenceEquals(presenter, activePresenter))
+                PresenterFailed(e);
+            else
+                RuntimeStateTrace.Write("Retired presenter startup interrupted: "+e.Message);
+            return false;
+        }
     }
 
     private void CaptureNativeFrame(bool initialCapture = false)
     {
-        if (!presenting || !send.IsCompleted) return;
+        var activePresenter = presenter;
+        if (!presenting || activePresenter == null || !send.IsCompleted) return;
         try
         {
             send.GetAwaiter().GetResult();
-            if (presenter.HasExited) throw new IOException("Native presenter exited");
+            if (activePresenter.HasExited) throw new IOException("Native presenter exited");
             UpdateLayout();
+            // Layout and native HWND calls may pump a display-change message.
+            if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;
             int w=checked((int)Math.Ceiling(ActualWidth*dpiScale)), h=checked((int)Math.Ceiling(ActualHeight*dpiScale));
             if (w<=0 || h<=0) return; // Layout change may not have run on the first tick.
             if (w>4096 || h>4096 || (long)w*h>4194304) throw new IOException("Overlay exceeds presenter bounds");
             if(snapshot==null || snapshot.PixelWidth!=w || snapshot.PixelHeight!=h || Math.Abs(snapshot.DpiX-96*dpiScale)>.01)
             {
-                snapshot=new RenderTargetBitmap(w,h,96*dpiScale,96*dpiScale,PixelFormats.Pbgra32);
-                frame=new byte[checked(16+w*h*4)];
+                var newSnapshot=new RenderTargetBitmap(w,h,96*dpiScale,96*dpiScale,PixelFormats.Pbgra32);
+                var newFrame=new byte[checked(16+w*h*4)];
+                if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;
+                snapshot=newSnapshot;
+                frame=newFrame;
             }
-            snapshot.Clear();
-            snapshot.Render(this);
-            snapshot.CopyPixels(frame,w*4,16);
-            BitConverter.TryWriteBytes(frame.AsSpan(0,4),w);
-            BitConverter.TryWriteBytes(frame.AsSpan(4,4),h);
-            BitConverter.TryWriteBytes(frame.AsSpan(8,4),(int)Math.Round(ActualLeft));
-            BitConverter.TryWriteBytes(frame.AsSpan(12,4),(int)Math.Round(ActualTop));
-            if(lastSent!=null && lastSent.AsSpan().SequenceEqual(frame)) return;
-            var buffer=frame; var pipe=presenter.StandardInput.BaseStream;
+            var bitmap = snapshot;
+            var buffer = frame;
+            bitmap.Clear();
+            bitmap.Render(this);
+            if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;
+            bitmap.CopyPixels(buffer,w*4,16);
+            BitConverter.TryWriteBytes(buffer.AsSpan(0,4),w);
+            BitConverter.TryWriteBytes(buffer.AsSpan(4,4),h);
+            BitConverter.TryWriteBytes(buffer.AsSpan(8,4),(int)Math.Round(ActualLeft));
+            BitConverter.TryWriteBytes(buffer.AsSpan(12,4),(int)Math.Round(ActualTop));
+            if(lastSent!=null && lastSent.AsSpan().SequenceEqual(buffer)) return;
+            var pipe=activePresenter.StandardInput.BaseStream;
+            if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;
             frame=lastSent!=null && lastSent.Length==buffer.Length ? lastSent : new byte[buffer.Length];
             lastSent=buffer;
             // Keep at most one frame in transit, and never wait for the pipe on the UI thread.
@@ -106,6 +138,11 @@ public partial class BandWindow
         }
         catch(Exception e)
         {
+            if (!ReferenceEquals(presenter, activePresenter))
+            {
+                RuntimeStateTrace.Write("Retired presenter frame interrupted: "+e.Message);
+                return;
+            }
             PresenterFailed(e);
             if (!initialCapture && Visibility==Visibility.Visible) Show();
         }
@@ -115,25 +152,77 @@ public partial class BandWindow
     {
         if(!presenting) return;
         presenting=false;
+        var activePresenter = presenter;
         snapshotTimer?.Stop();
-        if(presenter==null || busyBeforeHide) return;
-        busyBeforeHide=true;
-        var pipe=presenter.StandardInput.BaseStream;
-        send=send.ContinueWith(previous=>{
-            previous.GetAwaiter().GetResult();
-            pipe.Write(new byte[16],0,16); pipe.Flush();
-        },TaskScheduler.Default);
+        if(activePresenter==null || !ReferenceEquals(presenter, activePresenter) || busyBeforeHide) return;
+        try
+        {
+            var pipe=activePresenter.StandardInput.BaseStream;
+            if (!ReferenceEquals(presenter, activePresenter)) return;
+            busyBeforeHide=true;
+            send=send.ContinueWith(previous=>{
+                previous.GetAwaiter().GetResult();
+                pipe.Write(new byte[16],0,16); pipe.Flush();
+            },TaskScheduler.Default);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            if (ReferenceEquals(presenter, activePresenter)) PresenterFailed(e);
+            else RuntimeStateTrace.Write("Retired presenter hide interrupted: "+e.Message);
+        }
     }
 
     private void ResetPresenter()
     {
-        presenting=false; snapshotTimer?.Stop(); snapshot=null; frame=null; lastSent=null;
-        if(presenter!=null)
+        if (resettingPresenter) return;
+        resettingPresenter = true;
+        // Transfer ownership before stopping timers or calling Process APIs,
+        // which may reenter the WPF dispatcher through native window messages.
+        var retiredPresenter = presenter;
+        var retiredSend = send;
+        presenter = null;
+        send = Task.CompletedTask;
+        presenting = false;
+        snapshot = null;
+        frame = null;
+        lastSent = null;
+        busyBeforeHide = false;
+        rendererFailed = false;
+        try
         {
-            try { if(!presenter.HasExited) presenter.Kill(); } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
-            presenter.Dispose(); presenter=null;
+            snapshotTimer?.Stop();
+            if (retiredPresenter != null)
+            {
+                try
+                {
+                    if (!retiredPresenter.HasExited) retiredPresenter.Kill();
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    RuntimeStateTrace.Write("Retired presenter stop: "+e.Message);
+                }
+                finally
+                {
+                    try { retiredPresenter.Dispose(); }
+                    catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+                    {
+                        RuntimeStateTrace.Write("Retired presenter disposal: "+e.Message);
+                    }
+                }
+            }
         }
-        send=Task.CompletedTask; busyBeforeHide=false; rendererFailed=false;
+        finally
+        {
+            // An in-flight pipe write can fault when its child process closes.
+            // Observe and diagnose that task; never wait for the pipe on the UI.
+            if (!retiredSend.IsCompletedSuccessfully)
+                _ = retiredSend.ContinueWith(
+                    failed => RuntimeStateTrace.Write("Retired presenter pipe: "+failed.Exception.GetBaseException().Message),
+                    System.Threading.CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            resettingPresenter = false;
+        }
     }
 
     private void PresenterFailed(Exception e)

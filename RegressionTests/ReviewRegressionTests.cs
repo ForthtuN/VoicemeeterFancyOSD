@@ -235,6 +235,69 @@ public class ReviewRegressionTests
         Assert.Contains(correct, source);
     }
 
+    [Fact]
+    public void PresenterTeardownDetachesStateBeforeReentrantNativeOperations()
+    {
+        var source = ProductSource("Interop/BandWindow.Presenter.cs");
+        int start = source.IndexOf("private void ResetPresenter()", StringComparison.Ordinal);
+        int end = source.IndexOf("private void PresenterFailed", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+        var reset = source[start..end];
+        int guard = reset.IndexOf("if (resettingPresenter) return;", StringComparison.Ordinal);
+        int capture = reset.IndexOf("var retiredPresenter = presenter;", StringComparison.Ordinal);
+        int detach = reset.IndexOf("presenter = null;", StringComparison.Ordinal);
+        int timer = reset.IndexOf("snapshotTimer?.Stop();", StringComparison.Ordinal);
+        int kill = reset.IndexOf("retiredPresenter.Kill();", StringComparison.Ordinal);
+        int dispose = reset.IndexOf("retiredPresenter.Dispose();", StringComparison.Ordinal);
+        Assert.True(guard >= 0 && capture > guard && detach > capture && timer > detach && kill > timer && dispose > kill);
+        Assert.DoesNotContain("presenter.Dispose()", reset);
+        Assert.DoesNotContain("presenter.Kill()", reset);
+        Assert.Contains("var retiredSend = send;", reset);
+        Assert.Contains("failed.Exception.GetBaseException()", reset);
+        Assert.Contains("TaskContinuationOptions.OnlyOnFaulted", reset);
+    }
+
+    [Fact]
+    public void DisplayInvalidationPublishesFlagBeforeTeardownAndPreservesGpuCancellation()
+    {
+        var source = ProductSource("Interop/BandWindow.cs");
+        int begin = source.IndexOf("public void InvalidateRenderSource(string reason)", StringComparison.Ordinal);
+        int end = source.IndexOf("public void RecreateRenderSource", StringComparison.Ordinal);
+        Assert.True(begin >= 0 && end > begin);
+        var invalidate = source[begin..end];
+        int cancel = invalidate.IndexOf("if (!displayChange) restoreAfterDisplayChange = false;", StringComparison.Ordinal);
+        int duplicate = invalidate.IndexOf("if (_isRenderSourceInvalidated)", StringComparison.Ordinal);
+        int publish = invalidate.IndexOf("_isRenderSourceInvalidated = true;", StringComparison.Ordinal);
+        int arm = invalidate.IndexOf("restoreAfterDisplayChange = restore;", StringComparison.Ordinal);
+        int reset = invalidate.IndexOf("ResetPresenter();", StringComparison.Ordinal);
+        Assert.True(cancel >= 0 && duplicate > cancel && publish > duplicate && arm > publish && reset > arm);
+        Assert.Contains("if (restoreAfterDisplayChange)", invalidate[reset..]);
+        Assert.Contains("if (!restoreAfterDisplayChange || presenterShuttingDown", invalidate);
+        Assert.DoesNotContain("restoreAfterDisplayChange = true;", invalidate[reset..]);
+        var exit = ProductSource("Interop/BandWindow.Ext.cs");
+        int shutdown = exit.IndexOf("presenterShuttingDown = true;", StringComparison.Ordinal);
+        Assert.True(shutdown >= 0 && exit.IndexOf("ResetPresenter();", shutdown, StringComparison.Ordinal) > shutdown);
+    }
+
+    [Fact]
+    public void RetiredPresenterCannotSendFrameOrRevealStaleWpfSurface()
+    {
+        var presenter = ProductSource("Interop/BandWindow.Presenter.cs");
+        Assert.Contains("var activePresenter = presenter;", presenter);
+        Assert.Contains("var pipe=activePresenter.StandardInput.BaseStream;", presenter);
+        int layout = presenter.IndexOf("UpdateLayout();", StringComparison.Ordinal);
+        int afterLayout = presenter.IndexOf("!ReferenceEquals(presenter, activePresenter)", layout, StringComparison.Ordinal);
+        int render = presenter.IndexOf("bitmap.Render(this);", afterLayout, StringComparison.Ordinal);
+        int afterRender = presenter.IndexOf("!ReferenceEquals(presenter, activePresenter)", render, StringComparison.Ordinal);
+        int send = presenter.IndexOf("send=Task.Run(", afterRender, StringComparison.Ordinal);
+        Assert.True(layout >= 0 && afterLayout > layout && render > afterLayout && afterRender > render && send > afterRender);
+        var window = ProductSource("Interop/BandWindow.cs");
+        int begin = window.IndexOf("if (BeginPresenting())", StringComparison.Ordinal);
+        int blocked = window.IndexOf("if (_isRenderSourceInvalidated || presenterShuttingDown) return;", begin, StringComparison.Ordinal);
+        int show = window.IndexOf("if (TopMost)", blocked, StringComparison.Ordinal);
+        Assert.True(begin >= 0 && blocked > begin && show > blocked);
+    }
+
     private static void OnSta(Action action)
     {
         ExceptionDispatchInfo failure = null;
