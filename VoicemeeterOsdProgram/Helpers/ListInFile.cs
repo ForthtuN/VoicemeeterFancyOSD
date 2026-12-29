@@ -76,7 +76,7 @@ public class ListInFile : IEnumerable<string>
         {
             if (!File.Exists(FilePath))
             {
-                File.Create(FilePath);
+                using var file = File.Create(FilePath);
             }
         }
         catch { }

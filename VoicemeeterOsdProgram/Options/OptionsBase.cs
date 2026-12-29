@@ -39,7 +39,7 @@ public abstract class OptionsBase : INotifyPropertyChanged
         }
         catch (Exception e)
         {
-            logger?.LogError($"Parsing to option \"{toPropertyName}\" from value \"{fromVal}\": {e.GetType} {e.Message}");
+            logger?.LogError($"Parsing to option \"{toPropertyName}\" from value \"{fromVal}\": {e.GetType()} {e.Message}");
         }
         return false;
     }
@@ -53,7 +53,7 @@ public abstract class OptionsBase : INotifyPropertyChanged
         }
         catch (Exception e)
         {
-            logger?.LogError($"Parsing from option \"{fromPropertyName}\": {e.GetType} {e.Message}");
+            logger?.LogError($"Parsing from option \"{fromPropertyName}\": {e.GetType()} {e.Message}");
         }
         toVal = "";
         return false;
@@ -176,7 +176,7 @@ public abstract class OptionsBase : INotifyPropertyChanged
             }
             catch (Exception e)
             {
-                logger?.LogError($"Parsing value \"{v}\" from enumerable \"{fromVal}\": {e.GetType} {e.Message}");
+                logger?.LogError($"Parsing value \"{v}\" from enumerable \"{fromVal}\": {e.GetType()} {e.Message}");
             }
         }
         return resList;

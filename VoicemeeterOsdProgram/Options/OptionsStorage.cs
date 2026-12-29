@@ -178,7 +178,7 @@ public static class OptionsStorage
         }
         catch (Exception e)
         {
-            m_logger?.LogError($"Writing config: FAILED {e.GetType} {e.Message}");
+            m_logger?.LogError($"Writing config: FAILED {e.GetType()} {e.Message}");
         }
         finally
         {
@@ -204,7 +204,7 @@ public static class OptionsStorage
         }
         catch (Exception e)
         {
-            m_logger?.LogError($"Writing config: FAILED {e.GetType} {e.Message}");
+            m_logger?.LogError($"Writing config: FAILED {e.GetType()} {e.Message}");
         }
         finally
         {
@@ -251,7 +251,7 @@ public static class OptionsStorage
         }
         catch (Exception e)
         {
-            m_logger?.LogError($"Reading config: FAILED {e.GetType} {e.Message}");
+            m_logger?.LogError($"Reading config: FAILED {e.GetType()} {e.Message}");
         }
         finally
         {

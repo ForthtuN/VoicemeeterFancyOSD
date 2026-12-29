@@ -75,7 +75,7 @@ public class Program
                 Directory.CreateDirectory(path);
             }
             using StreamWriter sr = new(filePath);
-            sr.WriteLine($"{ex.GetType}\n{ex.Message}\n{ex.StackTrace}");
+            sr.WriteLine($"{ex.GetType()}\n{ex.Message}\n{ex.StackTrace}");
         }
         catch { }
     }

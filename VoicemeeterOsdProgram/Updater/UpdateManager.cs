@@ -30,7 +30,8 @@ public static class UpdateManager
     private static Assembly m_assembly = typeof(App).Assembly;
     private static HttpClient m_httpClient = new();
     private static Asset m_latestAsset;
-    private static CancellationTokenSource m_cts = new();
+    private static readonly object m_updateLock = new();
+    private static CancellationTokenSource m_cts;
 
     public static Release LatestRelease
     {
@@ -108,33 +109,53 @@ public static class UpdateManager
         IProgress<double> extractionProgress = null, 
         IProgress<double> copyProgress = null)
     {
-        var result = await TryCheckForUpdatesAsync();
-        if (result != UpdaterResult.NewVersionFound) return result;
-
-        var downloadRes = await TryDownloadAsync(m_latestAsset.BrowserDownloadUrl, m_latestAsset.Name, downloadProgress);
-        if ((downloadRes.Res != UpdaterResult.Downloaded) || string.IsNullOrEmpty(downloadRes.Path)) return downloadRes.Res;
-
-        var path = downloadRes.Path;
-        var updateFolder = Path.GetDirectoryName(path);
-        result = await TryUnzipAsync(path, extractionProgress);
-        if (result == UpdaterResult.Unpacked)
+        CancellationToken token;
+        lock (m_updateLock)
         {
-            if (TryCopyAndRestart(updateFolder, copyProgress))
+            if (m_cts != null) return UpdaterResult.UpdateFailed;
+            m_cts = new CancellationTokenSource();
+            token = m_cts.Token;
+        }
+
+        try
+        {
+            var result = await TryCheckForUpdatesAsync();
+            if (token.IsCancellationRequested) return UpdaterResult.Canceled;
+            if (result != UpdaterResult.NewVersionFound) return result;
+
+            var downloadRes = await TryDownloadAsync(m_latestAsset.BrowserDownloadUrl, m_latestAsset.Name, token, downloadProgress);
+            if ((downloadRes.Res != UpdaterResult.Downloaded) || string.IsNullOrEmpty(downloadRes.Path)) return downloadRes.Res;
+
+            var path = downloadRes.Path;
+            var updateFolder = Path.GetDirectoryName(path);
+            result = token.IsCancellationRequested
+                ? UpdaterResult.Canceled
+                : await TryUnzipAsync(path, token, extractionProgress);
+            if (token.IsCancellationRequested) result = UpdaterResult.Canceled;
+
+            if (result == UpdaterResult.Unpacked)
             {
-                result =  UpdaterResult.Updated;
+                // Installation is synchronous and cannot safely be interrupted once started.
+                result = TryCopyAndRestart(updateFolder, copyProgress)
+                    ? UpdaterResult.Updated
+                    : UpdaterResult.UpdateFailed;
             }
             else
             {
-                result = UpdaterResult.UpdateFailed;
+                TryDeleteFolder(updateFolder);
+            }
+
+            LastResult = result;
+            return result;
+        }
+        finally
+        {
+            lock (m_updateLock)
+            {
+                m_cts.Dispose();
+                m_cts = null;
             }
         }
-        else
-        {
-            TryDeleteFolder(updateFolder);
-        }
-
-        LastResult = result;
-        return result;
     }
 
     public static bool TryDeleteBackup() =>
@@ -142,9 +163,10 @@ public static class UpdateManager
 
     public static void CancelUpdate()
     {
-        m_cts.Cancel();
-        m_cts.Dispose();
-        m_cts = new();
+        lock (m_updateLock)
+        {
+            m_cts?.Cancel();
+        }
     }
 
     private static bool TryCopyAndRestart(string updateFolder, IProgress<double> copyProgress = null)
@@ -188,30 +210,30 @@ public static class UpdateManager
             e => logger?.LogError($"Error overwriting files {e}"));
     }
 
-    private static async Task<UpdaterResult> TryUnzipAsync(string path, IProgress<double> progress = null)
+    private static async Task<UpdaterResult> TryUnzipAsync(string path, CancellationToken token, IProgress<double> progress = null)
     {
         var result = UpdaterResult.ArchiveExtractionFailed;
         try
         {
-            await ZipFileExtension.ExtractToDirectoryAsync(path, Path.GetDirectoryName(path), totalProg: progress, cancellationToken: m_cts.Token);
+            await ZipFileExtension.ExtractToDirectoryAsync(path, Path.GetDirectoryName(path), totalProg: progress, cancellationToken: token);
             result = UpdaterResult.Unpacked;
         }
         catch (Exception e)
         { 
-            if (e is TaskCanceledException) result = UpdaterResult.Canceled;
+            if (e is TaskCanceledException || (e is OperationCanceledException && token.IsCancellationRequested)) result = UpdaterResult.Canceled;
 
             logger?.LogError($"Error unzipping update {e}");
         }
         return result;
     }
 
-    private static async Task<(UpdaterResult Res, string Path)> TryDownloadAsync(string url, string fileName, IProgress<CurrentTotalBytes> progress = null)
+    private static async Task<(UpdaterResult Res, string Path)> TryDownloadAsync(string url, string fileName, CancellationToken token, IProgress<CurrentTotalBytes> progress = null)
     {
         var result = (Res: UpdaterResult.DownloadFailed, Path: string.Empty);
         string path = "";
         try
         {
-            using var resp = await m_httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, m_cts.Token);
+            using var resp = await m_httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
             resp.EnsureSuccessStatusCode();
 
             var contentLen = resp.Content.Headers.ContentLength;
@@ -221,10 +243,10 @@ public static class UpdateManager
             result.Path = $@"{path}\{fileName}";
 
             await using FileStream fs = File.Create(result.Path);
-            await using var download = await resp.Content.ReadAsStreamAsync(m_cts.Token);
+            await using var download = await resp.Content.ReadAsStreamAsync(token);
             if ((contentLen is null) || (progress is null))
             {
-                await download.CopyToAsync(fs, m_cts.Token);
+                await download.CopyToAsync(fs, token);
             }
             else
             {
@@ -234,13 +256,13 @@ public static class UpdateManager
                     bytes.Current = (ulong)readBytes;
                     progress.Report(bytes);
                 });
-                await download.CopyToAsync(fs, relProgress, m_cts.Token);
+                await download.CopyToAsync(fs, relProgress, token);
             }
             result.Res = UpdaterResult.Downloaded;
         }
         catch (Exception e)
         {
-            if (e is TaskCanceledException) result.Res = UpdaterResult.Canceled;
+            if (e is TaskCanceledException || (e is OperationCanceledException && token.IsCancellationRequested)) result.Res = UpdaterResult.Canceled;
 
             result.Path = string.Empty;
             TryDeleteFolder(path);

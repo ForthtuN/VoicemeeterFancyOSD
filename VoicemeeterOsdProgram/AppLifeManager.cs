@@ -103,23 +103,29 @@ public static class AppLifeManager
 
     private static async Task PipeServerLoop(CancellationToken ct = default)
     {
-        await using NamedPipeServerStream server = new(Program.UniqueName, PipeDirection.In);
-        using StreamReader reader = new(server);
+        await using NamedPipeServerStream server = new(Program.UniqueName, PipeDirection.In,
+            1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         while (!ct.IsCancellationRequested)
         {
-            await server.WaitForConnectionAsync();
+            try { await server.WaitForConnectionAsync(ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+
             try
             {
+                // A connected client must finish sending promptly; do not time out idle listening.
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                using StreamReader reader = new(server, leaveOpen: true);
                 List<string> args = new();
                 string arg;
-                while (!string.IsNullOrEmpty(arg = await reader.ReadLineAsync()))
+                while (!string.IsNullOrEmpty(arg = await reader.ReadLineAsync(timeout.Token)))
                 {
                     args.Add(arg);
                 }
                 m_argsChannel.Writer.TryWrite([..args]);
             }
             catch { }
-            server.Disconnect();
+            finally { server.Disconnect(); }
         }
     }
 }

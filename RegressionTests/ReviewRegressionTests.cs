@@ -172,6 +172,69 @@ public class ReviewRegressionTests
         });
     }
 
+    private static string ProductSource(string path)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "VoicemeeterOsdProgram", "App.xaml.cs")))
+            root = root.Parent;
+        Assert.NotNull(root);
+        return File.ReadAllText(Path.Combine(root.FullName, "VoicemeeterOsdProgram", path));
+    }
+
+    [Fact]
+    public void UpdateCancellationUsesOneTokenAndChecksBeforeInstalling()
+    {
+        var source = ProductSource("Updater/UpdateManager.cs");
+        Assert.Contains("token = m_cts.Token;", source);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(source, @"m_cts\.Token").Count);
+        Assert.Contains("TryDownloadAsync(m_latestAsset.BrowserDownloadUrl, m_latestAsset.Name, token, downloadProgress)", source);
+        Assert.Contains("TryUnzipAsync(path, token, extractionProgress)", source);
+        int check = source.IndexOf("if (token.IsCancellationRequested) result = UpdaterResult.Canceled;", StringComparison.Ordinal);
+        int install = source.IndexOf("result = TryCopyAndRestart(updateFolder, copyProgress)", StringComparison.Ordinal);
+        Assert.True(check >= 0 && install > check);
+        int cancel = source.IndexOf("public static void CancelUpdate()", StringComparison.Ordinal);
+        int copy = source.IndexOf("private static bool TryCopyAndRestart", StringComparison.Ordinal);
+        Assert.True(cancel >= 0 && copy > cancel);
+        var cancelMethod = source[cancel..copy];
+        Assert.Contains("m_cts?.Cancel();", cancelMethod);
+        Assert.DoesNotContain("Dispose()", cancelMethod);
+        Assert.DoesNotContain("new CancellationTokenSource", cancelMethod);
+    }
+
+    [Fact]
+    public void PipeIdleListeningIsSeparateFromConnectedClientDeadline()
+    {
+        var source = ProductSource("AppLifeManager.cs");
+        Assert.Contains("PipeOptions.Asynchronous", source);
+        int accept = source.IndexOf("await server.WaitForConnectionAsync(ct);", StringComparison.Ordinal);
+        int deadline = source.IndexOf("timeout.CancelAfter(", StringComparison.Ordinal);
+        int read = source.IndexOf("ReadLineAsync(timeout.Token)", StringComparison.Ordinal);
+        Assert.True(accept >= 0 && deadline > accept && read > deadline);
+        Assert.Contains("using StreamReader reader = new(server, leaveOpen: true);", source);
+        Assert.Contains("finally { server.Disconnect(); }", source);
+    }
+
+    [Fact]
+    public void FullscreenListDisposesNewFileBeforeReading()
+    {
+        var source = ProductSource("Helpers/ListInFile.cs");
+        Assert.Contains("using var file = File.Create(FilePath);", source);
+        int create = source.IndexOf("File.Create(FilePath);", StringComparison.Ordinal);
+        int read = source.IndexOf("return await TryReadAsync();", StringComparison.Ordinal);
+        Assert.True(create >= 0 && read > create);
+    }
+
+    [Theory]
+    [InlineData("Program.cs", "{ex.GetType}", "{ex.GetType()}")]
+    [InlineData("Options/OptionsBase.cs", "{e.GetType}", "{e.GetType()}")]
+    [InlineData("Options/OptionsStorage.cs", "{e.GetType}", "{e.GetType()}")]
+    public void ExceptionDiagnosticsInvokeGetType(string file, string wrong, string correct)
+    {
+        var source = ProductSource(file);
+        Assert.DoesNotContain(wrong, source);
+        Assert.Contains(correct, source);
+    }
+
     private static void OnSta(Action action)
     {
         ExceptionDispatchInfo failure = null;
