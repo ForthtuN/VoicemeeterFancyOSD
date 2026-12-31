@@ -31,6 +31,7 @@ internal static class AppearanceSmoke
         CheckPopup(app);
         CheckAppearanceV2();
         CheckArtworkCoverage();
+        CheckLocalArtworkBounds();
         CheckNativeCornerGeometry();
         CheckPreviewChannelCounts();
         CheckPicker();
@@ -309,6 +310,36 @@ internal static class AppearanceSmoke
         Require(((SolidColorBrush)popup.Resources["OsdLabelBackdrop"]).Color.A > 200, "localized label backplate");
         Require(((SolidColorBrush)popup.Resources["OsdFaderBackdrop"]).Color.A > 200, "localized track backplate");
         Console.WriteLine("GTA artwork: 105% fit, visible mark inside full-bleed 71×192 and wide viewports, live resize, opacity applied once.");
+    }
+
+    private static void CheckLocalArtworkBounds()
+    {
+        static System.IO.MemoryStream Png(int width, int height)
+        {
+            var stream = new System.IO.MemoryStream();
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width,height,96,96,
+                PixelFormats.Bgra32,null,new byte[width*height*4],width*4)));
+            encoder.Save(stream);
+            return stream;
+        }
+        BitmapSource decoded;
+        using (var accepted = Png(3,2)) decoded = PopupAppearance.LoadLocalGtaArtwork(accepted);
+        Require(decoded is not null && decoded.IsFrozen && decoded.PixelWidth==3 && decoded.PixelHeight==2,
+            "valid PNG decoded and detached from stream");
+        using var tooWide=Png(4097,1);
+        using var tooTall=Png(1,4097);
+        Require(tooWide.Length<8*1024*1024 && PopupAppearance.LoadLocalGtaArtwork(tooWide) is null,
+            "compressed over-width PNG rejected before decode");
+        Require(tooTall.Length<8*1024*1024 && PopupAppearance.LoadLocalGtaArtwork(tooTall) is null,
+            "compressed over-height PNG rejected before decode");
+        using var invalid=new System.IO.MemoryStream(new byte[24]);
+        Require(PopupAppearance.LoadLocalGtaArtwork(invalid) is null,"non-PNG header rejected");
+        var options=new OsdOptions();
+        PopupAppearance.SelectTheme(options,PopupTheme.GtaVI);
+        Require(PopupAppearance.CreateSurfaceBrush(options,1) is LinearGradientBrush,
+            "settings swatch uses undistorted gradient");
+        Console.WriteLine("Local artwork: validate PNG header and dimensions before eager decoding; gradient-only swatch.");
     }
 
     private static void CheckPreviewChannelCounts()

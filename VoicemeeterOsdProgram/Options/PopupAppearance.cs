@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.IO;
+using System.Buffers.Binary;
 using VoicemeeterOsdProgram.Types;
 
 namespace VoicemeeterOsdProgram.Options;
@@ -60,20 +61,41 @@ public static class PopupAppearance
         try
         {
             string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "popup-neon-v.png");
-            if (!File.Exists(path) || new FileInfo(path).Length > 8 * 1024 * 1024) return null;
+            if (!File.Exists(path)) return null;
             using var stream = File.OpenRead(path);
-            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            var bitmap = decoder.Frames[0];
-            if (bitmap.PixelWidth > 4096 || bitmap.PixelHeight > 4096) return null;
-            bitmap.Freeze();
-            return bitmap;
+            return LoadLocalGtaArtwork(stream);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FormatException or System.Runtime.InteropServices.COMException)
         { return null; }
     });
 
+    // Validate the PNG IHDR before creating an eager WPF decoder. A tiny compressed
+    // file can otherwise expand to a huge bitmap before the dimension check runs.
+    internal static BitmapSource LoadLocalGtaArtwork(Stream stream)
+    {
+        if (stream.Length < 24 || stream.Length > 8 * 1024 * 1024) return null;
+        Span<byte> header = stackalloc byte[24];
+        stream.Position = 0;
+        stream.ReadExactly(header);
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (!header[..8].SequenceEqual(signature) ||
+            BinaryPrimitives.ReadUInt32BigEndian(header[8..12]) != 13 ||
+            !header[12..16].SequenceEqual("IHDR"u8)) return null;
+        uint width = BinaryPrimitives.ReadUInt32BigEndian(header[16..20]);
+        uint height = BinaryPrimitives.ReadUInt32BigEndian(header[20..24]);
+        if (width is 0 or > 4096 || height is 0 or > 4096) return null;
+
+        stream.Position = 0;
+        var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var bitmap = decoder.Frames[0];
+        if (bitmap.PixelWidth != width || bitmap.PixelHeight != height) return null;
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    // The small settings color swatch shows the palette, not a rescaled logo.
     public static Brush CreateSurfaceBrush(OsdOptions options, double opacity) =>
-        CreateSurfaceBrush(options, opacity, new Size(1, 1), ResolveArtwork(options, null));
+        CreateSurfaceBrush(options, opacity, new Size(1, 1), null);
 
     private static BitmapSource ResolveArtwork(OsdOptions options, BitmapSource artwork) =>
         HasCuratedBackground(options.PopupTheme) ? artwork ?? LocalGtaMark.Value : null;
