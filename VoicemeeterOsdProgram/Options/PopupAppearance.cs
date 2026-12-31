@@ -55,11 +55,11 @@ public static class PopupAppearance
     private static SolidColorBrush BrushOf(string hex) => new(ColorOf(hex));
 
     // Optional local-only artwork, never distributed in the public package. Load once per process.
-    private static readonly Lazy<BitmapSource> LocalNeonArt = new(() =>
+    private static readonly Lazy<BitmapSource> LocalGtaMark = new(() =>
     {
         try
         {
-            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "popup-neon-background.png");
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "popup-neon-v.png");
             if (!File.Exists(path) || new FileInfo(path).Length > 8 * 1024 * 1024) return null;
             using var stream = File.OpenRead(path);
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -73,12 +73,15 @@ public static class PopupAppearance
     });
 
     public static Brush CreateSurfaceBrush(OsdOptions options, double opacity) =>
-        CreateSurfaceBrush(options, opacity, HasCuratedBackground(options.PopupTheme) ? LocalNeonArt.Value : null);
+        CreateSurfaceBrush(options, opacity, new Size(1, 1), ResolveArtwork(options, null));
 
-    // Keep source artwork vivid; the only overall transparency is the user's background opacity.
-    // The sample PNG has transparent outer padding. Crop the inner 92% and fill any
-    // residual transparent corners with a matching full-bleed gradient, never a dark matte.
-    internal static Brush CreateSurfaceBrush(OsdOptions options, double opacity, BitmapSource artwork)
+    private static BitmapSource ResolveArtwork(OsdOptions options, BitmapSource artwork) =>
+        HasCuratedBackground(options.PopupTheme) ? artwork ?? LocalGtaMark.Value : null;
+
+    // Draw the gradient over the complete popup and fit the independent transparent mark into
+    // its actual interior. The mark keeps its aspect ratio even in narrow single-strip popups.
+    // Combining both in one brush applies the user's background opacity exactly once.
+    internal static Brush CreateSurfaceBrush(OsdOptions options, double opacity, Size size, BitmapSource artwork)
     {
         bool curated = HasCuratedBackground(options.PopupTheme);
         Brush brush = curated
@@ -89,34 +92,43 @@ public static class PopupAppearance
             : BrushOf(EffectiveBackgroundColor(options));
         if (curated && artwork is not null)
         {
-            var bounds = new RectangleGeometry(new Rect(0, 0, 1, 1));
-            var image = new ImageBrush(artwork)
-            {
-                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-                Viewbox = new Rect(0.04, 0.04, 0.92, 0.92),
-                Stretch = Stretch.UniformToFill,
-                Opacity = 1
-            };
+            if (size.IsEmpty || !double.IsFinite(size.Width) || !double.IsFinite(size.Height) ||
+                size.Width <= 0 || size.Height <= 0) size = new Size(1, 1);
+            var bounds = new Rect(0, 0, size.Width, size.Height);
+            const double markFraction = 0.82;
+            double fit = Math.Min(size.Width * markFraction / artwork.PixelWidth,
+                                  size.Height * markFraction / artwork.PixelHeight);
+            double width = artwork.PixelWidth * fit;
+            double height = artwork.PixelHeight * fit;
+            var markBounds = new Rect((size.Width - width) / 2, (size.Height - height) / 2, width, height);
             var group = new DrawingGroup();
-            group.Children.Add(new GeometryDrawing(brush, null, bounds));
-            group.Children.Add(new GeometryDrawing(image, null, bounds));
-            brush = new DrawingBrush(group) { Stretch = Stretch.UniformToFill };
+            group.Children.Add(new GeometryDrawing(brush, null, new RectangleGeometry(bounds)));
+            group.Children.Add(new ImageDrawing(artwork, markBounds));
+            brush = new DrawingBrush(group)
+            {
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = bounds,
+                Stretch = Stretch.Fill
+            };
         }
         brush.Opacity = opacity;
         return brush;
     }
 
-    public static void Bind(ResourceDictionary resources, OsdOptions options)
+    internal static void RefreshSurface(ResourceDictionary resources, OsdOptions options, Size size, BitmapSource artwork = null) =>
+        resources["OsdSurfaceBrush"] = CreateSurfaceBrush(options, options.BackgroundOpacity, size, ResolveArtwork(options, artwork));
+
+    internal static void Bind(ResourceDictionary resources, OsdOptions options, Func<Size> getSize, BitmapSource artwork = null)
     {
-        Apply(resources, options);
+        Apply(resources, options, getSize(), artwork);
         options.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(OsdOptions.PopupTheme) or nameof(OsdOptions.PopupCorners) or
                 nameof(OsdOptions.PopupOutlineColor) or nameof(OsdOptions.PopupFaderColor) or
                 nameof(OsdOptions.PopupBackgroundColor) or nameof(OsdOptions.PopupFaderStyle) or nameof(OsdOptions.PopupIconStyle))
-                Apply(resources, options);
-            else if (e.PropertyName == nameof(OsdOptions.BackgroundOpacity))
-                resources["OsdSurfaceBrush"] = CreateSurfaceBrush(options, options.BackgroundOpacity);
+                Apply(resources, options, getSize(), artwork);
+            else if (e.PropertyName is nameof(OsdOptions.BackgroundOpacity) or nameof(OsdOptions.BorderThickness))
+                RefreshSurface(resources, options, getSize(), artwork);
         };
     }
 
@@ -127,7 +139,7 @@ public static class PopupAppearance
         return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B) > 0.179;
     }
 
-    public static void Apply(ResourceDictionary resources, OsdOptions options)
+    private static void Apply(ResourceDictionary resources, OsdOptions options, Size size, BitmapSource artwork)
     {
         Application.Current?.Dispatcher.VerifyAccess();
         var palette = GetPalette(options.PopupTheme);
@@ -149,7 +161,7 @@ public static class PopupAppearance
         string faderColor = EffectiveFaderColor(options);
         resources["OsdOutlineBrush"] = BrushOf(EffectiveOutlineColor(options));
         resources["OsdSurfaceColor"] = ColorOf(surface);
-        resources["OsdSurfaceBrush"] = CreateSurfaceBrush(options, options.BackgroundOpacity);
+        RefreshSurface(resources, options, size, artwork);
         resources["OsdPopupRadius"] = new CornerRadius(square ? 0 : rounded ? 16 : 8);
         resources["OsdPopupPadding"] = new Thickness(rounded ? 4 : 0);
         resources["OsdFaderStyle"] = options.PopupFaderStyle;

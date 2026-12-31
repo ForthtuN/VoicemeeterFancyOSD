@@ -1,7 +1,9 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VoicemeeterOsdProgram.UiControls.OSD.Strip;
 using VoicemeeterOsdProgram.Options;
 
@@ -16,15 +18,24 @@ public partial class OsdControl : UserControl
 
     public OsdOptions AppearanceOptions { get; }
 
-    internal OsdControl(OsdOptions options)
+    internal OsdControl(OsdOptions options, BitmapSource artwork = null)
     {
         AppearanceOptions = options;
         InitializeComponent();
-        PopupAppearance.Bind(Resources, options);
+        PopupAppearance.Bind(Resources, options, GetSurfaceSize, artwork);
+        PopupBorder.SizeChanged += (_, _) =>
+        {
+            if (PopupAppearance.HasCuratedBackground(options.PopupTheme))
+                PopupAppearance.RefreshSurface(Resources, options, GetSurfaceSize(), artwork);
+        };
         MainContent.SizeChanged += OnSizeChange;
         // Viewbox already scales constrained content down without changing the configured scale.
         
     }
+
+    private Size GetSurfaceSize() => new(
+        Math.Max(0, PopupBorder.ActualWidth - 2 * AppearanceOptions.BorderThickness),
+        Math.Max(0, PopupBorder.ActualHeight - 2 * AppearanceOptions.BorderThickness));
 
     public bool AllowAutoUpdateSeparators { get; set; } = true;
 

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.ComponentModel;
 using VoicemeeterOsdProgram.Types;
 using VoicemeeterOsdProgram.UiControls.OSD.Strip;
@@ -198,9 +199,9 @@ public partial class Osd : UserControl
         preview.ShowDialog();
     }
 
-    internal static OsdControl CreatePreviewPopup(OsdOptions options)
+    internal static OsdControl CreatePreviewPopup(OsdOptions options, BitmapSource artwork = null)
     {
-        var popup = new OsdControl(options) { IsHitTestVisible = false };
+        var popup = new OsdControl(options, artwork) { IsHitTestVisible = false };
         popup.MaxW = 700; popup.MaxH = 500; popup.Scale = options.Scale;
         foreach (var (label, value) in new[] { ("Game", -12d), ("Chat", 0d), ("Music", 3d) })
         {
