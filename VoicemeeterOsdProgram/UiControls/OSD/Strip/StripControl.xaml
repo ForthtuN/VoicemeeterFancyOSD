@@ -21,10 +21,12 @@
             </Border.Effect>
         </Border>
         <DockPanel Name="ContentWrap" LastChildFill="True">
-            <TextBlock Name="StripLabel" Text="STRIP_LABEL"
-                   DockPanel.Dock="Top" MaxWidth="75"
-                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="5,2,5,2"
-                   TextTrimming="CharacterEllipsis" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource VmDarkLighterTextBrush}"/>
+            <Border DockPanel.Dock="Top" HorizontalAlignment="Center"
+                    Background="{DynamicResource OsdLabelBackdrop}" CornerRadius="{DynamicResource OsdLabelRadius}">
+                <TextBlock Name="StripLabel" Text="STRIP_LABEL" MaxWidth="75"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="5,2,5,2"
+                       TextTrimming="CharacterEllipsis" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource VmDarkLighterTextBrush}"/>
+            </Border>
 
             <Grid Name="ControlElements" HorizontalAlignment="Center">
                 <Grid.ColumnDefinitions>

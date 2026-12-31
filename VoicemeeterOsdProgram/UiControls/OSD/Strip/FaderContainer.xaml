@@ -15,6 +15,8 @@
         </ResourceDictionary>
     </ContentControl.Resources>
     <Grid>
+        <Border Background="{DynamicResource OsdFaderBackdrop}" Width="{DynamicResource OsdFaderBackdropWidth}"
+                CornerRadius="{DynamicResource OsdFaderBackdropRadius}" HorizontalAlignment="Center" IsHitTestVisible="False"/>
         <Border x:Name="HighlightWrap"
                 Width="{DynamicResource OsdFaderTrackWidth}"
                 BorderBrush="{Binding Background, ElementName=Fader, Mode=OneWay}"

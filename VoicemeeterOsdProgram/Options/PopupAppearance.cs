@@ -19,7 +19,7 @@ public static class PopupAppearance
     {
         PopupTheme.Black => new("#000000", "#FFFFFF", "#9ED8F4", "#F8634D", "#202933", "#F5FAFF", "#DDEBF5", "#8BACC0", "#40596B", "#68E6F8", "#E8B15F", "#81ACFF"),
         PopupTheme.White => new("#FFFFFF", "#296D72", "#296D72", "#B34131", "#184C54", "#FFFFFF", "#184C54", "#42666A", "#B4B5A7", "#176C75", "#825313", "#28559A"),
-        PopupTheme.GtaVI => new("#181327", "#F19B53", "#A99AF8", "#F56A72", "#29223F", "#F4ECFF", "#F4ECFF", "#9B87BA", "#413659", "#66DDE4", "#F7BA65", "#AB9CFA"),
+        PopupTheme.GtaVI => new("#FCB558", "#F19B53", "#A99AF8", "#F56A72", "#29223F", "#F4ECFF", "#F4ECFF", "#D5C9EE", "#A54F78", "#66DDE4", "#F7BA65", "#AB9CFA"),
         _ => new("#2C3D4D", "#70C399", "#70C399", "#F8634D", "#5F7889", "#FFFFFF", "#789CB9", "#5F7889", "#526574", "#68E6F8", "#E8B15F", "#296FFD")
     };
 
@@ -72,18 +72,31 @@ public static class PopupAppearance
         { return null; }
     });
 
-    public static Brush CreateSurfaceBrush(OsdOptions options, double opacity)
+    public static Brush CreateSurfaceBrush(OsdOptions options, double opacity) =>
+        CreateSurfaceBrush(options, opacity, HasCuratedBackground(options.PopupTheme) ? LocalNeonArt.Value : null);
+
+    // Keep source artwork vivid; the only overall transparency is the user's background opacity.
+    // The sample PNG has transparent outer padding. Crop the inner 92% and fill any
+    // residual transparent corners with a matching full-bleed gradient, never a dark matte.
+    internal static Brush CreateSurfaceBrush(OsdOptions options, double opacity, BitmapSource artwork)
     {
-        Brush brush = HasCuratedBackground(options.PopupTheme)
+        bool curated = HasCuratedBackground(options.PopupTheme);
+        Brush brush = curated
             ? new LinearGradientBrush(new GradientStopCollection
                 {
-                    new(ColorOf("#181327"), 0), new(ColorOf("#28203E"), 0.55), new(ColorOf("#321F31"), 1)
-                }, new Point(0, 0), new Point(1, 1))
+                    new(ColorOf("#FCB558"), 0), new(ColorOf("#F6537E"), 0.5), new(ColorOf("#7A3096"), 1)
+                }, new Point(0.5, 0), new Point(0.5, 1))
             : BrushOf(EffectiveBackgroundColor(options));
-        if (HasCuratedBackground(options.PopupTheme) && LocalNeonArt.Value is { } art)
+        if (curated && artwork is not null)
         {
             var bounds = new RectangleGeometry(new Rect(0, 0, 1, 1));
-            var image = new ImageBrush(art) { Stretch = Stretch.UniformToFill, Opacity = 0.30 };
+            var image = new ImageBrush(artwork)
+            {
+                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewbox = new Rect(0.04, 0.04, 0.92, 0.92),
+                Stretch = Stretch.UniformToFill,
+                Opacity = 1
+            };
             var group = new DrawingGroup();
             group.Children.Add(new GeometryDrawing(brush, null, bounds));
             group.Children.Add(new GeometryDrawing(image, null, bounds));
@@ -121,6 +134,7 @@ public static class PopupAppearance
         string surface = EffectiveBackgroundColor(options);
         bool customSurface = !HasCuratedBackground(options.PopupTheme) && surface != palette.Surface;
         bool light = IsLight(surface);
+        bool curated = HasCuratedBackground(options.PopupTheme);
         // Keep legacy palettes pixel-identical. An explicitly chosen background needs automatic text contrast.
         if (customSurface)
             palette = palette with {
@@ -147,6 +161,13 @@ public static class PopupAppearance
         resources["OsdFaderTrackBrush"] = options.PopupFaderStyle == PopupFaderStyle.Classic
             ? Brushes.Transparent : BrushOf(light ? "#D5DEE7" : "#454454");
         resources["OsdIconRadius"] = new CornerRadius(options.PopupIconStyle == PopupIconStyle.Classic ? 6 : 11);
+        // Keep only small local contrast plates; the bright background is not dimmed.
+        resources["OsdLabelBackdrop"] = curated ? BrushOf("#E624182D") : Brushes.Transparent;
+        resources["OsdLabelRadius"] = new CornerRadius(curated ? 6 : 0);
+        resources["OsdButtonBackdrop"] = curated ? BrushOf("#E624182D") : Brushes.Transparent;
+        resources["OsdFaderBackdrop"] = curated ? BrushOf("#E624182D") : Brushes.Transparent;
+        resources["OsdFaderBackdropWidth"] = curated ? trackWidth + 4 : 0d;
+        resources["OsdFaderBackdropRadius"] = new CornerRadius((trackWidth + 4) / 2);
         // Existing OSD control/label color resources are shadowed only within this popup.
         void SetColor(string name, string hex)
         {

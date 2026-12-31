@@ -30,6 +30,7 @@ internal static class AppearanceSmoke
 
         CheckPopup(app);
         CheckAppearanceV2();
+        CheckArtworkCoverage();
         CheckPicker();
         CheckBlockedPresenterHide();
         CheckStartupDisplayRecovery();
@@ -203,6 +204,81 @@ internal static class AppearanceSmoke
         Require(ReadColor(strip.StripLabel.Foreground) == Color.FromRgb(17,17,17), "automatic contrast for custom light background");
         Require(fader.Value == -12, "style and theme changes must not change gain");
         Console.WriteLine("V2: curated gradient, free outline/fader overrides, style geometry, actual WPF preview PNGs.");
+    }
+
+    // A public runner never receives the private logo. Exercise the exact artwork composition
+    // with an independent bright, transparent-padded synthetic bitmap and a one-strip popup.
+    private static void CheckArtworkCoverage()
+    {
+        const int size = 100;
+        var pixels = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            int i = (y * size + x) * 4;
+            if (x < 3 || y < 3 || x >= 97 || y >= 97) continue;
+            double t = y / 99.0;
+            pixels[i] = (byte)(88 + t * 62);
+            pixels[i + 1] = (byte)(181 - t * 133);
+            pixels[i + 2] = (byte)(252 - t * 130);
+            pixels[i + 3] = 255;
+            if (x > 34 && x < 66 && y > 32 && y < 67)
+            { pixels[i] = 218; pixels[i + 1] = 244; pixels[i + 2] = 255; }
+        }
+        var artwork = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+        var options = new OsdOptions();
+        PopupAppearance.SelectTheme(options, PopupTheme.GtaVI);
+        var full = (DrawingBrush)PopupAppearance.CreateSurfaceBrush(options, 1, artwork);
+        var group = (DrawingGroup)full.Drawing;
+        var art = (ImageBrush)((GeometryDrawing)group.Children[1]).Brush;
+        Require(art.Opacity == 1 && art.Viewbox == new Rect(0.04, 0.04, 0.92, 0.92), "no artwork dimmer and trim transparent edges");
+
+        foreach (var (w, h) in new[] { (71, 192), (380, 192) })
+        {
+            var surface = new Border { Width = w, Height = h, Background = full };
+            Layout(surface);
+            var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(surface);
+            var top = new byte[4];
+            var bottom = new byte[4];
+            bmp.CopyPixels(new Int32Rect(w / 2, 1, 1, 1), top, 4, 0);
+            bmp.CopyPixels(new Int32Rect(w / 2, h - 2, 1, 1), bottom, 4, 0);
+            Require(top[3] >= 250 && bottom[3] >= 250, "full bleed at both endpoints");
+            Require(top[2] > 170 && bottom[0] > 100 && bottom[2] > 80, "artwork endpoints remain vivid");
+        }
+
+        var opacity = (DrawingBrush)PopupAppearance.CreateSurfaceBrush(options, 0.75, artwork);
+        Require(Math.Abs(opacity.Opacity - 0.75) < 1e-6 &&
+            ((ImageBrush)((GeometryDrawing)((DrawingGroup)opacity.Drawing).Children[1]).Brush).Opacity == 1,
+            "user opacity is applied exactly once to the whole background");
+
+        var popup = Osd.CreatePreviewPopup(options);
+        while (popup.MainContent.Children.Count > 1) popup.MainContent.Children.RemoveAt(1);
+        var strip = (StripControl)popup.MainContent.Children[0];
+        strip.StripLabel.Text = "A1";
+        strip.ControlBtnsContainer.Children.Clear();
+        strip.FaderCont.SetDisplayedValue(-40, false);
+        popup.Resources["OsdSurfaceBrush"] = PopupAppearance.CreateSurfaceBrush(options, options.BackgroundOpacity, artwork);
+        var root = new Border { Background = Brushes.DimGray, Padding = new Thickness(12), Child = popup };
+        using var source = HiddenSource(root, 320, 320);
+        Layout(root);
+        Require(popup.ActualWidth > 0 && popup.ActualHeight > popup.ActualWidth, "one-strip portrait popup");
+        Require(ReadColor(strip.StripLabel.Foreground) == (Color)ColorConverter.ConvertFromString("#F4ECFF"), "label legibility");
+        Require(((SolidColorBrush)popup.Resources["OsdLabelBackdrop"]).Color.A > 200, "localized label backplate");
+        Require(((SolidColorBrush)popup.Resources["OsdFaderBackdrop"]).Color.A > 200, "localized track backplate");
+        string output = Environment.GetEnvironmentVariable("FANCYOSD_PREVIEW_DIR");
+        if (!string.IsNullOrEmpty(output))
+        {
+            System.IO.Directory.CreateDirectory(output);
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * 1.5),
+                (int)Math.Ceiling(root.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream = System.IO.File.Create(System.IO.Path.Combine(output, "GtaVI-one-strip-synthetic.png"));
+            encoder.Save(stream);
+        }
+        Console.WriteLine("GTA artwork: vivid full bleed at portrait/wide endpoints; one-strip preview; opacity applied once.");
     }
 
     // Exercise the actual BandWindow queue and independent DispatcherTimer on the
