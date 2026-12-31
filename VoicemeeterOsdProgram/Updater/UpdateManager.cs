@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -21,10 +20,9 @@ public static class UpdateManager
 {
     public static Logger logger;
 
-    private const string Owner = "ForthtuN";
-    private const string RepoName = "VoicemeeterFancyOSD";
+    private const string Owner = ReleaseClient.Owner;
+    private const string RepoName = ReleaseClient.Repository;
     private const string ExtractedFolder = "VoicemeeterFancyOSD";
-    private const string apiUrl = $"api.github.com/repos/{Owner}/{RepoName}/releases/latest";
     private const string BackupFolderName = $".{RepoName}UpdBak";
 
     private static Assembly m_assembly = typeof(App).Assembly;
@@ -64,7 +62,7 @@ public static class UpdateManager
         //m_httpClient.DefaultRequestHeaders.UserAgent.TryParseAdd(m_assembly.GetName().Name);
     }
 
-    public static async Task<UpdaterResult> TryCheckForUpdatesAsync()
+    public static async Task<UpdaterResult> TryCheckForUpdatesAsync(CancellationToken token = default)
     {
         UpdaterResult result = default;
 
@@ -72,8 +70,7 @@ public static class UpdateManager
         try
         {
             m_httpClient.DefaultRequestHeaders.UserAgent.TryParseAdd(m_assembly.GetName().Name);
-            var release = await m_httpClient.GetFromJsonAsync<Release>($"https://{apiUrl}",
-                new JsonSerializerOptions() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower });
+            var release = await ReleaseClient.GetLatestStableAsync(m_httpClient, token);
 
             logger?.Log($"Parsed object from server response {JsonSerializer.Serialize(release)}");
             if ((release?.Assets?.Count ?? 0) == 0) return UpdaterResult.ReleasesNotFound;
@@ -88,6 +85,11 @@ public static class UpdateManager
 #if DEBUG // to be able download older version when debugging
             result = UpdaterResult.NewVersionFound;
 #endif
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            result = UpdaterResult.Canceled;
+            m_latestAsset = null;
         }
         catch (Exception e)
         {
@@ -119,7 +121,7 @@ public static class UpdateManager
 
         try
         {
-            var result = await TryCheckForUpdatesAsync();
+            var result = await TryCheckForUpdatesAsync(token);
             if (token.IsCancellationRequested) return UpdaterResult.Canceled;
             if (result != UpdaterResult.NewVersionFound) return result;
 

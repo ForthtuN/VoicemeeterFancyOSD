@@ -67,7 +67,7 @@ jobs:
         shell: pwsh
         run: dotnet test RegressionTests/VoicemeeterFancyOsd.RegressionTests.csproj -c Release --nologo
 
-      - name: Verify the WPF popup themes and color picker without starting the app
+      - name: Verify WPF appearance and presenter recovery without starting the app
         shell: pwsh
         timeout-minutes: 3
         run: ./scripts/test-appearance.ps1
@@ -75,11 +75,6 @@ jobs:
       - name: Build x64 Release
         shell: pwsh
         run: msbuild VoicemeeterFancyOsd.sln /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /m
-
-      - name: Build x86 Release
-        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master' || github.ref_name == 'fix/hdr-hwnd-startup'
-        shell: pwsh
-        run: msbuild VoicemeeterFancyOsd.sln /restore /t:Rebuild /p:Configuration=Release /p:Platform=x86 /m
 
       - name: Build isolated HDR probe
         if: github.ref_name == 'fix/hdr-overlay-probe' || github.ref_name == 'fix/fancyosd-reviewed'

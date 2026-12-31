@@ -30,6 +30,8 @@ internal static class AppearanceSmoke
 
         CheckPopup(app);
         CheckPicker();
+        CheckBlockedPresenterHide();
+        CheckStartupDisplayRecovery();
         Console.WriteLine("Appearance smoke passed: popup themes, corners, independent colors, scaling, and dark picker.");
     }
 
@@ -133,6 +135,86 @@ internal static class AppearanceSmoke
         Require(Math.Abs(border.Background.Opacity - 0.42) < 1e-6, "opacity");
         Require((Color)app.Resources["VmBgMainColor"] == Color.FromRgb(44,61,77), "global settings palette unchanged");
         Console.WriteLine("Popup: 9 combinations, live colors, independent resets, scale 0.5/1/2, 96/144/192 DPI.");
+    }
+
+    // Exercise the actual BandWindow queue and independent DispatcherTimer on the
+    // hosted Windows runner. The dummy child never consumes stdin. No OSD HWND is created.
+    private static void CheckBlockedPresenterHide()
+    {
+        var band = new TopmostApp.Interop.BandWindow { Visibility = Visibility.Hidden };
+        var type = typeof(TopmostApp.Interop.BandWindow);
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var info = new System.Diagnostics.ProcessStartInfo("powershell.exe")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
+        };
+        info.ArgumentList.Add("-NoProfile");
+        info.ArgumentList.Add("-NonInteractive");
+        info.ArgumentList.Add("-Command");
+        info.ArgumentList.Add("Start-Sleep -Seconds 30");
+        var child = System.Diagnostics.Process.Start(info);
+        int childId = child.Id;
+        try
+        {
+            type.GetField("presenter", flags).SetValue(band, child);
+            type.GetField("presenting", flags).SetValue(band, true);
+            var pipe = child.StandardInput.BaseStream;
+            var frame = System.Threading.Tasks.Task.Run(() => { pipe.Write(new byte[8 * 1024 * 1024]); pipe.Flush(); });
+            type.GetMethod("TrackPresenterWrite", flags).Invoke(band, new object[] { frame, false });
+            type.GetMethod("EndPresenting", flags).Invoke(band, null);
+            Require(!frame.IsCompleted, "test child must actually block on the pipe");
+            Require(!ReferenceEquals(frame, type.GetField("send", flags).GetValue(band)), "hide must be queued behind the blocked frame");
+            var loop = new DispatcherFrame();
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            var poll = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Normal, (_, _) =>
+            {
+                if (type.GetField("presenter", flags).GetValue(band) is null || elapsed.Elapsed > TimeSpan.FromSeconds(7))
+                    loop.Continue = false;
+            }, Dispatcher.CurrentDispatcher);
+            try { Dispatcher.PushFrame(loop); }
+            finally { poll.Stop(); }
+            Require(type.GetField("presenter", flags).GetValue(band) is null, "blocked presenter was not retired");
+            Require((bool)type.GetField("rendererFailed", flags).GetValue(band), "fallback not marked");
+            Require(band.Handle == IntPtr.Zero && band.Visibility == Visibility.Hidden, "hide must not reshow the OSD");
+            try
+            {
+                using var retired = System.Diagnostics.Process.GetProcessById(childId);
+                Require(retired.WaitForExit(2000), "retired child still alive");
+            }
+            catch (ArgumentException) { } // PID already exited.
+            Console.WriteLine("Presenter: real blocked frame and queued hide were recovered without displaying an OSD.");
+        }
+        finally
+        {
+            // The product owns/disposes the Process object after recovery. If the test
+            // failed before attaching it, kill only this explicitly launched child.
+            if (type.GetField("presenter", flags).GetValue(band) is not null)
+                type.GetMethod("ResetPresenter", flags).Invoke(band, null);
+            try { if (!child.HasExited) child.Kill(); } catch (InvalidOperationException) { }
+            child.Dispose();
+        }
+    }
+
+    private static void CheckStartupDisplayRecovery()
+    {
+        var band = new TopmostApp.Interop.BandWindow { Visibility = Visibility.Visible };
+        var type = typeof(TopmostApp.Interop.BandWindow);
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var starting = type.GetField("nativeStartupInProgress", flags);
+        var pending = type.GetField("restoreAfterDisplayChange", flags);
+        var queued = type.GetField("displayRestoreQueued", flags);
+        starting.SetValue(band, true);
+        band.InvalidateRenderSource("WM_DISPLAYCHANGE");
+        Require((bool)pending.GetValue(band), "display change during native startup must request a restore");
+        Require(!(bool)queued.GetValue(band), "restore must wait until startup returns");
+        starting.SetValue(band, false);
+        type.GetMethod("QueueDisplayRestore", flags).Invoke(band, null);
+        Require((bool)queued.GetValue(band), "restore must be queued after startup");
+        // Verify that a real Hide cancels the queued recovery before pumping the dispatcher.
+        band.Hide();
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Require(!(bool)pending.GetValue(band) && band.Handle == IntPtr.Zero, "Hide must cancel a queued startup restore");
+        Console.WriteLine("Presenter: display invalidation during native startup defers recovery; Hide cancels it.");
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject node)

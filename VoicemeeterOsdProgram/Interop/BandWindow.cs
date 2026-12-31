@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using VoicemeeterOsdProgram.Helpers;
 using static TopmostApp.Interop.NativeMethods;
 
 namespace TopmostApp.Interop;
@@ -456,6 +457,24 @@ public partial class BandWindow : ContentControl, IWndProcObject
     }
 
     private bool restoreAfterDisplayChange;
+    private bool displayRestoreQueued;
+
+    private void QueueDisplayRestore()
+    {
+        if (!restoreAfterDisplayChange || displayRestoreQueued ||
+            !PresenterRecoveryPolicy.CanRunRestore(nativeStartupInProgress, resettingPresenter, presenterShuttingDown) ||
+            Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        displayRestoreQueued = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            displayRestoreQueued = false;
+            if (!restoreAfterDisplayChange || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished ||
+                !PresenterRecoveryPolicy.CanRunRestore(nativeStartupInProgress, resettingPresenter, presenterShuttingDown)) return;
+            restoreAfterDisplayChange = false;
+            if (_isRenderSourceInvalidated && Visibility == Visibility.Visible && !presenting)
+                Show();
+        }), System.Windows.Threading.DispatcherPriority.Background);
+    }
 
     public void InvalidateRenderSource(string reason)
     {
@@ -474,24 +493,14 @@ public partial class BandWindow : ContentControl, IWndProcObject
             return;
         }
 
-        bool restore = displayChange && presenting && Visibility == Visibility.Visible;
+        bool restore = PresenterRecoveryPolicy.ShouldRestoreDisplay(displayChange, presenting, nativeStartupInProgress, Visibility == Visibility.Visible);
         // Publish invalidation before teardown can pump a nested WndProc.
         _isRenderSourceInvalidated = true;
         _renderSourceInvalidationReason = string.IsNullOrWhiteSpace(reason) ? "unspecified" : reason;
         restoreAfterDisplayChange = restore;
         ResetPresenter();
         OnRenderSourceInvalidated(_renderSourceInvalidationReason);
-        if (restoreAfterDisplayChange)
-        {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (!restoreAfterDisplayChange || presenterShuttingDown ||
-                    Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                restoreAfterDisplayChange = false;
-                if (_isRenderSourceInvalidated && Visibility == Visibility.Visible && !presenting)
-                    Show();
-            }), System.Windows.Threading.DispatcherPriority.Background);
-        }
+        QueueDisplayRestore();
     }
 
     public void RecreateRenderSource(string reason)
@@ -729,7 +738,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
 
     public void Show()
     {
-        if (presenterShuttingDown || resettingPresenter || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (presenterShuttingDown || resettingPresenter || nativeStartupInProgress || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
         if (!HasSourceCreated) CreateWindow();
         if (!EnsureRenderSource()) return;
         if (_isVisibilityChanging) return;
@@ -750,7 +759,7 @@ public partial class BandWindow : ContentControl, IWndProcObject
         }
         // A display/GPU invalidation during native startup must not expose
         // the retired WPF surface; the existing display-only restore handles it.
-        if (_isRenderSourceInvalidated || presenterShuttingDown) return;
+        if (_isRenderSourceInvalidated || presenterShuttingDown || Visibility != Visibility.Visible) return;
         if (TopMost)
         {
             SetWindowPos(Handle, new IntPtr(-1),
@@ -775,9 +784,9 @@ public partial class BandWindow : ContentControl, IWndProcObject
 
     public void Hide()
     {
+        restoreAfterDisplayChange = false;
         if (!HasSourceCreated || _isVisibilityChanging)
             return;
-        restoreAfterDisplayChange = false;
         EndPresenting();
         if (hwndSource != null)
         {

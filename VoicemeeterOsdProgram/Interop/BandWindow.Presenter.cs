@@ -17,6 +17,9 @@ public partial class BandWindow
     // Only the child process owns the visible window. It runs in a directory without DXGI.dll.
     private Process presenter;
     private DispatcherTimer snapshotTimer;
+    private DispatcherTimer pipeWatchdog;
+    private readonly PresenterWriteDeadline writeDeadline = new();
+    private bool nativeStartupInProgress;
     private RenderTargetBitmap snapshot;
     private byte[] frame;
     private byte[] lastSent;
@@ -48,8 +51,9 @@ public partial class BandWindow
                 UseHdrFriendlyOpaqueRenderer ? "WPF (HDR mode inactive)" : "WPF (normal)");
             return false;
         }
-        if (presenterShuttingDown || resettingPresenter) return false;
+        if (presenterShuttingDown || resettingPresenter || nativeStartupInProgress) return false;
         if (presenting) return true;
+        nativeStartupInProgress = true;
         Process activePresenter = null;
         try
         {
@@ -65,7 +69,7 @@ public partial class BandWindow
             activePresenter = presenter;
             // Process.Start itself can pump a display/shutdown callback before
             // the new Process reference has been assigned.
-            if (_isRenderSourceInvalidated || presenterShuttingDown)
+            if (_isRenderSourceInvalidated || presenterShuttingDown || Visibility != Visibility.Visible)
             {
                 ResetPresenter();
                 return false;
@@ -93,6 +97,48 @@ public partial class BandWindow
                 RuntimeStateTrace.Write("Retired presenter startup interrupted: "+e.Message);
             return false;
         }
+        finally
+        {
+            nativeStartupInProgress = false;
+            QueueDisplayRestore();
+        }
+    }
+
+    private void TrackPresenterWrite(Task write, bool queuedBehindPending = false)
+    {
+        writeDeadline.Track(write, Stopwatch.GetTimestamp(), queuedBehindPending);
+        send = write;
+        // Independent of the render timer: a pending hide must still be watched after capture stops.
+        pipeWatchdog ??= new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal,
+            (_, _) => CheckPresenterWrite(), Dispatcher);
+        if (!pipeWatchdog.IsEnabled) pipeWatchdog.Start();
+    }
+
+    private void CheckPresenterWrite()
+    {
+        var owner = presenter;
+        var write = send;
+        if (owner == null || !writeDeadline.Owns(write))
+        {
+            pipeWatchdog?.Stop();
+            return;
+        }
+        Exception failure = null;
+        if (write.IsCompleted)
+        {
+            pipeWatchdog?.Stop();
+            writeDeadline.Reset();
+            try { write.GetAwaiter().GetResult(); }
+            catch (Exception e) { failure = e; }
+        }
+        else if (writeDeadline.IsExpired(write, Stopwatch.GetTimestamp()))
+            failure = new TimeoutException("Native presenter pipe write exceeded the 2 second deadline");
+        if (failure == null || !ReferenceEquals(owner, presenter) || !ReferenceEquals(write, send)) return;
+        // Only a genuinely visible, active presentation should fall back. A queued hide must never reshow it.
+        bool restore = presenting && Visibility == Visibility.Visible;
+        PresenterFailed(failure);
+        if (restore && !presenterShuttingDown && !_isRenderSourceInvalidated && Visibility == Visibility.Visible && !presenting)
+            Show();
     }
 
     private void CaptureNativeFrame(bool initialCapture = false)
@@ -133,7 +179,7 @@ public partial class BandWindow
             frame=lastSent!=null && lastSent.Length==buffer.Length ? lastSent : new byte[buffer.Length];
             lastSent=buffer;
             // Keep at most one frame in transit, and never wait for the pipe on the UI thread.
-            send=Task.Run(()=>{ pipe.Write(buffer,0,buffer.Length); pipe.Flush(); });
+            TrackPresenterWrite(Task.Run(()=>{ pipe.Write(buffer,0,buffer.Length); pipe.Flush(); }));
             busyBeforeHide=false;
         }
         catch(Exception e)
@@ -160,10 +206,12 @@ public partial class BandWindow
             var pipe=activePresenter.StandardInput.BaseStream;
             if (!ReferenceEquals(presenter, activePresenter)) return;
             busyBeforeHide=true;
-            send=send.ContinueWith(previous=>{
-                previous.GetAwaiter().GetResult();
+            var previous = send;
+            bool behindPending = !previous.IsCompleted;
+            TrackPresenterWrite(previous.ContinueWith(completed=>{
+                completed.GetAwaiter().GetResult();
                 pipe.Write(new byte[16],0,16); pipe.Flush();
-            },TaskScheduler.Default);
+            },TaskScheduler.Default), queuedBehindPending: behindPending);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
@@ -182,6 +230,7 @@ public partial class BandWindow
         var retiredSend = send;
         presenter = null;
         send = Task.CompletedTask;
+        writeDeadline.Reset();
         presenting = false;
         snapshot = null;
         frame = null;
@@ -191,6 +240,7 @@ public partial class BandWindow
         try
         {
             snapshotTimer?.Stop();
+            pipeWatchdog?.Stop();
             if (retiredPresenter != null)
             {
                 try
@@ -222,6 +272,7 @@ public partial class BandWindow
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
             resettingPresenter = false;
+            QueueDisplayRestore();
         }
     }
 

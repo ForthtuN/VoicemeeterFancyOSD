@@ -48,9 +48,16 @@ public class ReviewRegressionTests
         Assert.Contains("if (!initialCapture && Visibility==Visibility.Visible) Show();", presenter);
         var window = File.ReadAllText(Path.Combine(source, "BandWindow.cs"));
         Assert.Contains("if (!displayChange) restoreAfterDisplayChange = false;", window);
-        Assert.Contains("displayChange && presenting && Visibility == Visibility.Visible", window);
+        Assert.Contains("PresenterRecoveryPolicy.ShouldRestoreDisplay(displayChange, presenting, nativeStartupInProgress, Visibility == Visibility.Visible)", window);
+        Assert.Contains("nativeStartupInProgress = false;\n            QueueDisplayRestore();", presenter.Replace("\r\n", "\n"));
+        Assert.Contains("writeDeadline.Reset();", presenter);
+        Assert.Contains("pipeWatchdog?.Stop();", presenter);
+        Assert.Contains("queuedBehindPending: behindPending", presenter);
         Assert.Contains("if (_isRenderSourceInvalidated && Visibility == Visibility.Visible && !presenting)", window);
         var workflow = File.ReadAllText(Path.Combine(root.FullName, ".github", "workflows", "test-build.yml"));
+        var updater = File.ReadAllText(Path.Combine(root.FullName, "VoicemeeterOsdProgram", "Updater", "UpdateManager.cs"));
+        Assert.Contains("ReleaseClient.GetLatestStableAsync(m_httpClient, token)", updater);
+        Assert.Contains("TryCheckForUpdatesAsync(token)", updater);
         int build = workflow.IndexOf("Build isolated Windows x64 presentation backend", StringComparison.Ordinal);
         int verify = workflow.IndexOf("Verify the native presenter's input", StringComparison.Ordinal);
         int package = workflow.IndexOf("Package and verify Windows archives", StringComparison.Ordinal);

@@ -23,12 +23,12 @@ $required = @('VoicemeeterFancyOsd.exe','VoicemeeterFancyOsd.dll',
     'VoicemeeterFancyOsdHost.exe','DXGI.dll','hostfxr.dll',
     'VoicemeeterFancyOsd.runtimeconfig.json','VoicemeeterFancyOsd.deps.json')
 
-foreach ($architecture in @('x64','x86')) {
+foreach ($architecture in @('x64')) {
     $source = Join-Path $PWD "$architecture\Release"
     $stage = New-Item -ItemType Directory -Path "release-stage-$architecture"
     $package = New-Item -ItemType Directory -Path (Join-Path $stage.FullName 'VoicemeeterFancyOSD')
     $requiredForArch = @($required)
-    if ($architecture -eq 'x64') { $requiredForArch += 'Presenter/FancyOsdPresenter.exe' }
+    $requiredForArch += 'Presenter/FancyOsdPresenter.exe'
     foreach ($name in $requiredForArch) {
         if (!(Test-Path -LiteralPath (Join-Path $source $name) -PathType Leaf)) {
             throw "Missing $architecture release file: $name"
@@ -36,7 +36,7 @@ foreach ($architecture in @('x64','x86')) {
     }
     $assembly = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $source 'VoicemeeterFancyOsd.dll'))
     if ($assembly.Version.ToString() -ne $version) { throw "Assembly version mismatch: $($assembly.Version)" }
-    $machine = if ($architecture -eq 'x64') { 0x8664 } else { 0x14c }
+    $machine = 0x8664
     foreach ($name in @('VoicemeeterFancyOsd.exe','VoicemeeterFancyOsdHost.exe','DXGI.dll','hostfxr.dll')) {
         if ((Get-PEMachine (Join-Path $source $name)) -ne $machine) {
             throw "Wrong machine architecture for $architecture release: $name"
@@ -46,12 +46,10 @@ foreach ($architecture in @('x64','x86')) {
     Get-ChildItem -LiteralPath $source -Force |
       Where-Object { $_.Name -notin @('HDRProbe','Presenter','config','logs','diagnostics') } |
       ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $package.FullName -Recurse -Force }
-    if ($architecture -eq 'x64') {
-        $helper = Join-Path $source 'Presenter/FancyOsdPresenter.exe'
-        if ((Get-PEMachine $helper) -ne 0x8664) { throw 'Wrong machine architecture for HDR helper' }
-        $presenter = New-Item -ItemType Directory -Path (Join-Path $package.FullName 'Presenter')
-        Copy-Item -LiteralPath $helper -Destination $presenter.FullName
-    }
+    $helper = Join-Path $source 'Presenter/FancyOsdPresenter.exe'
+    if ((Get-PEMachine $helper) -ne 0x8664) { throw 'Wrong machine architecture for HDR helper' }
+    $presenter = New-Item -ItemType Directory -Path (Join-Path $package.FullName 'Presenter')
+    Copy-Item -LiteralPath $helper -Destination $presenter.FullName
     foreach ($name in @('LICENSE','README.md','CHANGELOG.md')) {
         Copy-Item -LiteralPath $name -Destination $package.FullName
     }
@@ -73,7 +71,7 @@ foreach ($architecture in @('x64','x86')) {
         foreach ($name in $requiredForArch + @('LICENSE','README.md','CHANGELOG.md','docs/images/fancyosd-enhanced-hero.png','docs/images/popup-theme-matrix.png','docs/images/dark-color-picker.png')) {
             if ($entries -notcontains "VoicemeeterFancyOSD/$name") { throw "ZIP layout missing: $name" }
         }
-        if ($entries | Where-Object { $_ -like 'VoicemeeterFancyOSD/Presenter/*' -and ($architecture -ne 'x64' -or $_ -notin @('VoicemeeterFancyOSD/Presenter/','VoicemeeterFancyOSD/Presenter/FancyOsdPresenter.exe')) }) { throw 'Unexpected presenter ZIP entry' }
+        if ($entries | Where-Object { $_ -like 'VoicemeeterFancyOSD/Presenter/*' -and ($_ -notin @('VoicemeeterFancyOSD/Presenter/','VoicemeeterFancyOSD/Presenter/FancyOsdPresenter.exe')) }) { throw 'Unexpected presenter ZIP entry' }
         if ($entries | Where-Object { $_ -notlike 'VoicemeeterFancyOSD/*' -or
             $_ -match '(?i)(^|/)(config|logs|diagnostics|HDRProbe)(/|$)' }) {
             throw "Unexpected ZIP entry in $zipName"

@@ -69,7 +69,8 @@ Enhanced also includes an **experimental HDR-friendly opaque presenter** for pas
 This release builds on the previous fork's reliability, performance and fullscreen work.
 
 - More consistent display and DPI recovery, startup ownership and window cleanup.
-- Safer update handling and configuration saving, including cancellation and rollback edge cases.
+- The experimental native HDR presenter now has a bounded pipe-write deadline, including queued hides, and display-change recovery can defer until native startup finishes.
+- Safer update handling and configuration saving, including cancellation of an in-progress release request and rollback edge cases.
 - Bounded recovery when the Voicemeeter API fails or a GPU recovery is detected.
 - Reduced work at high polling rates and while paused; the Very Fast option runs at 140 Hz.
 - Improved gain motion, fades and control animations.
@@ -80,27 +81,28 @@ See the [changelog](CHANGELOG.md) for detailed release history.
 
 ## Get started
 
-**FancyOSD Enhanced 1.2.2.5** is available as a development preview. The previous stable release remains available and is not automatically replaced by this prerelease.
+**FancyOSD Enhanced 1.2.2.6** is available as a development preview. The previous stable release remains available and is not automatically replaced by this prerelease.
 
 | Platform | Download |
 | --- | --- |
-| Windows x64 (recommended; includes experimental HDR presenter) | [Download x64 ZIP](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/download/v1.2.2.5/VoicemeeterFancyOSD-1.2.2.5-win-x64.zip) |
-| Windows x86 | [Download x86 ZIP](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/download/v1.2.2.5/VoicemeeterFancyOSD-1.2.2.5-win-x86.zip) |
+| Windows x64 (includes experimental HDR presenter) | [Download x64 ZIP](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/download/v1.2.2.6/VoicemeeterFancyOSD-1.2.2.6-win-x64.zip) |
 
-[**Release notes and checksums →**](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/tag/v1.2.2.5) · [Previous stable release](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/latest)
+New Enhanced releases are x64-only. Previous x86 releases remain available, including [1.2.2.5](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/tag/v1.2.2.5).
 
-**Requirements:** Voicemeeter, a compatible Windows 10/11 system and the .NET 10 Desktop Runtime (matching the archive architecture).
+[**Release notes and checksums →**](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/tag/v1.2.2.6) · [Previous stable release](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/latest)
+
+**Requirements:** Voicemeeter, a compatible 64-bit Windows 10/11 system and the x64 .NET 10 Desktop Runtime.
 
 1. Install the [Microsoft .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) if it is not already present.
 2. Extract the entire `VoicemeeterFancyOSD` folder somewhere writable, outside Program Files.
 3. Start Voicemeeter, then run `VoicemeeterFancyOsd.exe`. The app lives in the system tray.
 4. Adjust a gain or mute control to see the OSD, then open its settings from the tray to customize its appearance.
 
-If upgrading an existing portable copy, exit FancyOSD and keep a copy of the old folder or its `config` directory before replacing application files. The existing repo, executable names, INI format and updater-compatible archive layout are retained. The stable updater still checks this fork's latest stable release.
+If upgrading an existing portable copy, exit FancyOSD and keep a copy of the old folder or its `config` directory before replacing application files. The existing repo, executable names, INI format and updater-compatible archive layout are retained. The updater checks this fork's latest stable release at `ForthtuN/VoicemeeterFancyOSD` on GitHub, not the upstream project. Prereleases remain opt-in manual downloads.
 
 ### Troubleshooting
 
-If the overlay cannot appear above a fullscreen app, the environment may not permit it. Some OpenGL applications may not display it correctly. The optional `VoicemeeterFancyOsdHost.exe`, `hostfxr.dll` and `DXGI.dll` are included in both packages. Try the normal executable first; the optional host is not guaranteed to preserve HDR.
+If the overlay cannot appear above a fullscreen app, the environment may not permit it. Some OpenGL applications may not display it correctly. The optional `VoicemeeterFancyOsdHost.exe`, `hostfxr.dll` and `DXGI.dll` are included in the x64 package. Try the normal executable first; the optional host is not guaranteed to preserve HDR.
 
 If the experimental presenter causes trouble, turn it off and restart FancyOSD. It is only available on x64 and passive OSD, not interactivity.
 
@@ -108,7 +110,7 @@ For a reproducible issue, please include the release version, Windows version, G
 
 ## Build and contribute
 
-The application is a .NET 10 WPF project. The repository's [Windows GitHub Actions workflow](.github/workflows/test-build.yml) builds x64 and x86 targets, checks the release archive layout, runs regression checks and exercises the native presenter on the hosted runner.
+The application is a .NET 10 WPF project. The repository's [Windows GitHub Actions workflow](.github/workflows/test-build.yml) builds the x64 target, checks the release archive layout, runs regression and recovery checks and exercises the native presenter on the hosted runner.
 
 The source is available under the [MIT license](LICENSE). Contributions and [bug reports](https://github.com/ForthtuN/VoicemeeterFancyOSD/issues) are welcome.
 
@@ -132,6 +134,6 @@ The project also uses:
 
 **See the change. Keep playing.**
 
-[Download FancyOSD Enhanced →](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/tag/v1.2.2.5)
+[Download FancyOSD Enhanced →](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/tag/v1.2.2.6)
 
 </div>

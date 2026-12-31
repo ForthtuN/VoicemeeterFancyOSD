@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.2.6 — Enhanced preview
+
+### Fixed
+
+- Retire a stalled native HDR presenter after a bounded pipe-write deadline, including when a hide is queued; restore normal WPF only if the popup is still active and visible.
+- Defer display-change recovery until native presenter startup and teardown complete; retain hide, shutdown and GPU recovery cancellation guards.
+- Cancel pending GitHub release requests when an update attempt is canceled so retry is not held by the outstanding request.
+
+### Compatibility and distribution
+
+- New release builds and verification run on Windows x64 only. Previous x86 releases remain available.
+- Keep the updater on the maintained ForthtuN/VoicemeeterFancyOSD latest stable release endpoint and reject prerelease responses. The experimental release remains an opt-in preview.
+- No changes to popup themes, color picker, gain behavior or HDR renderer visual output.
+
 ## 1.2.2.5 — Enhanced preview
 
 ### Added
