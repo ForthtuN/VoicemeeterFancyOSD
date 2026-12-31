@@ -15,6 +15,12 @@ namespace VoicemeeterOsdProgram.UiControls.Settings;
 public partial class Osd : UserControl
 {
     private sealed record ThemeChoice(PopupTheme Theme, string Label);
+    private const int DefaultPreviewChannelCount = 3;
+    private static readonly (string Label, double Value)[] PreviewChannels =
+    {
+        ("Game", -12), ("Chat", 0), ("Music", 3), ("Mic", -6),
+        ("Aux", -18), ("VAIO", -3), ("B1", -9), ("B2", -15)
+    };
     private readonly OsdOptions previewOptions = new();
     private OsdControl inlinePopup;
     private bool syncingTheme;
@@ -34,6 +40,8 @@ public partial class Osd : UserControl
         PopupCornersSelect.ItemsSource = Enum.GetValues<PopupCorners>();
         FaderStyleSelect.ItemsSource = Enum.GetValues<PopupFaderStyle>();
         IconStyleSelect.ItemsSource = Enum.GetValues<PopupIconStyle>();
+        PreviewChannelCountSelect.ItemsSource = Enumerable.Range(1, PreviewChannels.Length);
+        PreviewChannelCountSelect.SelectedItem = DefaultPreviewChannelCount;
         DataContext = OptionsStorage.Osd;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -47,7 +55,7 @@ public partial class Osd : UserControl
         OptionsStorage.Osd.PropertyChanged += OnAppearanceChanged;
         if (inlinePopup is null)
         {
-            inlinePopup = CreatePreviewPopup(previewOptions);
+            inlinePopup = CreatePreviewPopup(previewOptions, channelCount: SelectedPreviewChannelCount);
             inlinePopup.MaxW = 420;
             inlinePopup.MaxH = 230;
             InlinePreview.Content = inlinePopup;
@@ -179,6 +187,16 @@ public partial class Osd : UserControl
         PresetStatus.Text = $"Deleted {preset.Name}. Current appearance is unchanged.";
     }
 
+    private int SelectedPreviewChannelCount =>
+        PreviewChannelCountSelect.SelectedItem is int count ? count : DefaultPreviewChannelCount;
+
+    private void OnPreviewChannelCountChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Reuse the same isolated options and control; no new appearance subscription,
+        // mixer API call, persistent option or native presenter is involved.
+        if (inlinePopup is not null) SetPreviewChannelCount(inlinePopup, SelectedPreviewChannelCount);
+    }
+
     private void OnPreviewPopup(object sender, RoutedEventArgs e)
     {
         var preview = new Window
@@ -193,17 +211,26 @@ public partial class Osd : UserControl
         };
         var snapshot = new OsdOptions();
         PopupPreset.Capture("Preview", OptionsStorage.Osd).Apply(snapshot);
-        var popup = CreatePreviewPopup(snapshot);
+        var popup = CreatePreviewPopup(snapshot, channelCount: SelectedPreviewChannelCount);
         popup.Margin = new Thickness(18);
         preview.Content = popup;
         preview.ShowDialog();
     }
 
-    internal static OsdControl CreatePreviewPopup(OsdOptions options, BitmapSource artwork = null)
+    internal static OsdControl CreatePreviewPopup(OsdOptions options, BitmapSource artwork = null,
+        int channelCount = DefaultPreviewChannelCount)
     {
         var popup = new OsdControl(options, artwork) { IsHitTestVisible = false };
         popup.MaxW = 700; popup.MaxH = 500; popup.Scale = options.Scale;
-        foreach (var (label, value) in new[] { ("Game", -12d), ("Chat", 0d), ("Music", 3d) })
+        SetPreviewChannelCount(popup, channelCount);
+        return popup;
+    }
+
+    internal static void SetPreviewChannelCount(OsdControl popup, int count)
+    {
+        count = Math.Clamp(count, 1, PreviewChannels.Length);
+        popup.MainContent.Children.Clear();
+        foreach (var (label, value) in PreviewChannels.Take(count))
         {
             var strip = new StripControl { IsAnimationsEnabled = () => false };
             strip.StripLabel.Text = label;
@@ -226,6 +253,5 @@ public partial class Osd : UserControl
             strip.ControlBtnsContainer.Children.Add(bus);
             popup.MainContent.Children.Add(strip);
         }
-        return popup;
     }
 }

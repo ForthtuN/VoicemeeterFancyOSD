@@ -32,6 +32,7 @@ internal static class AppearanceSmoke
         CheckAppearanceV2();
         CheckArtworkCoverage();
         CheckNativeCornerGeometry();
+        CheckPreviewChannelCounts();
         CheckPicker();
         CheckBlockedPresenterHide();
         CheckStartupDisplayRecovery();
@@ -308,6 +309,57 @@ internal static class AppearanceSmoke
         Require(((SolidColorBrush)popup.Resources["OsdLabelBackdrop"]).Color.A > 200, "localized label backplate");
         Require(((SolidColorBrush)popup.Resources["OsdFaderBackdrop"]).Color.A > 200, "localized track backplate");
         Console.WriteLine("GTA artwork: 105% fit, visible mark inside full-bleed 71×192 and wide viewports, live resize, opacity applied once.");
+    }
+
+    private static void CheckPreviewChannelCounts()
+    {
+        var options = new OsdOptions();
+        PopupAppearance.SelectTheme(options, PopupTheme.GtaVI);
+        var popup = Osd.CreatePreviewPopup(options);
+        Require(popup.MainContent.Children.Count == 3, "default preview count");
+        var root = new Border { Background = Brushes.DimGray, Padding = new Thickness(10), Child = popup };
+        using var source = HiddenSource(root, 800, 620);
+        string output = Environment.GetEnvironmentVariable("FANCYOSD_PREVIEW_DIR");
+        foreach (var (width, height) in new[] { (420d,230d), (700d,500d) })
+        {
+            popup.MaxW = width; popup.MaxH = height;
+            foreach (int count in new[] { 1,3,8,1 })
+            {
+                Osd.SetPreviewChannelCount(popup,count);
+                foreach (var corners in new[] { PopupCorners.Rounded, PopupCorners.Square })
+                foreach (double scale in new[] { 0.5,1,2 })
+                {
+                    options.PopupCorners=corners; popup.Scale=scale;
+                    Layout(root);
+                    Require(popup.MainContent.Children.Count==count, "preview count after live change");
+                    foreach (StripControl strip in popup.MainContent.Children)
+                    {
+                        var bounds=strip.TransformToAncestor(popup).TransformBounds(new Rect(strip.RenderSize));
+                        Require(bounds.Width>0 && bounds.Height>0 && bounds.Left>=-1 && bounds.Top>=-1 &&
+                            bounds.Right<=popup.ActualWidth+1 && bounds.Bottom<=popup.ActualHeight+1,
+                            "all sample strips fit inside preview");
+                    }
+                    Render(root,144);
+                    if (scale==1 && corners==PopupCorners.Rounded && !string.IsNullOrEmpty(output))
+                    {
+                        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth*1.5),
+                            (int)Math.Ceiling(root.ActualHeight*1.5),144,144,PixelFormats.Pbgra32);
+                        bitmap.Render(root);
+                        var encoder=new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                        using var stream=System.IO.File.Create(System.IO.Path.Combine(output,
+                            $"Preview-{(width==420 ? "inline" : "large")}-{count}.png"));
+                        encoder.Save(stream);
+                    }
+                }
+            }
+        }
+        Osd.SetPreviewChannelCount(popup,0);
+        Require(popup.MainContent.Children.Count==1, "preview lower bound");
+        Osd.SetPreviewChannelCount(popup,99);
+        Require(popup.MainContent.Children.Count==8, "preview upper bound");
+        Require(Osd.CreatePreviewPopup(options, channelCount: 8).MainContent.Children.Count==8,
+            "larger preview factory accepts selected count");
+        Console.WriteLine("Preview channel counts: 1/3/8 and live changes, inline and larger constraints, wrapping, scale, rounded/square.");
     }
 
     private static void CheckNativeCornerGeometry()

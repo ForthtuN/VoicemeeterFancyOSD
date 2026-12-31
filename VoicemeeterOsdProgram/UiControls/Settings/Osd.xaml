@@ -224,9 +224,15 @@
             <Button DockPanel.Dock="Right" Content="Larger preview" Click="OnPreviewPopup" ToolTip="Preview only; does not change Voicemeeter volume"/>
             <TextBlock Text="Live popup preview" VerticalAlignment="Center" FontWeight="Bold"/>
         </DockPanel>
+        <DockPanel LastChildFill="False" Margin="4,0,4,6">
+            <TextBlock DockPanel.Dock="Left" Text="Sample channels" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox x:Name="PreviewChannelCountSelect" DockPanel.Dock="Left" Width="64"
+                      SelectionChanged="OnPreviewChannelCountChanged" AutomationProperties.Name="Preview channel count"
+                      ToolTip="Number of sample mixer channels in both previews"/>
+        </DockPanel>
         <Border Background="#47505B" CornerRadius="6" Padding="10" Margin="4,0,4,4">
             <ContentControl x:Name="InlinePreview" HorizontalContentAlignment="Center" IsHitTestVisible="False"/>
         </Border>
-        <TextBlock Text="Sample levels only. HDR mode remains opaque; outer transparency is unavailable." TextWrapping="Wrap" Margin="4,0,4,4"/>
+        <TextBlock Text="Sample channels and levels only; no mixer changes. HDR mode remains opaque; outer transparency is unavailable." TextWrapping="Wrap" Margin="4,0,4,4"/>
     </StackPanel>
 </UserControl>
