@@ -122,12 +122,14 @@ struct Renderer {
         auto p=f.p;
         if(!selfCheck && !frameCheck && !SetWindowPos(hwnd,HWND_TOPMOST,p.x,p.y,p.w,p.h,SWP_NOACTIVATE|SWP_SHOWWINDOW)) throw E_FAIL;
         if(frameCheck && !SetWindowPos(hwnd,nullptr,p.x,p.y,p.w,p.h,SWP_NOACTIVATE|SWP_NOZORDER)) throw E_FAIL;
-        ApplyRegion(hwnd,p.w,p.h,f.radius);
-        if(frameCheck) VerifyRegion(hwnd,p,f.radius);
         if(!dev) Init(hwnd,p.w,p.h);
         if(w!=p.w||h!=p.h) {
             Check(chain->ResizeBuffers(2,p.w,p.h,DXGI_FORMAT_B8G8R8A8_UNORM,0)); w=p.w; h=p.h;
         }
+        // Keep swapchain initialization/resizing on the existing path. The
+        // region changes only window clipping after those operations succeed.
+        ApplyRegion(hwnd,p.w,p.h,f.radius);
+        if(frameCheck) VerifyRegion(hwnd,p,f.radius);
         ComPtr<ID3D11Texture2D> back; Check(chain->GetBuffer(0,IID_PPV_ARGS(&back)));
         // WPF sends premultiplied BGRA. Blend against the same opaque dark base as the live probe.
         for(size_t i=0;i<f.data.size();i+=4) {
