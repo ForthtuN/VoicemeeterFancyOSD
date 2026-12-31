@@ -350,6 +350,14 @@ internal static class AppearanceSmoke
                 encoder.Save(stream);
             }
         }
+        Require(popup.GetNativeOutlineColor() == 0xFFF19B53u, "native stroke uses actual theme brush");
+        options.PopupOutlineColor = "#1A2B3C";
+        Layout(root);
+        Require(popup.GetNativeOutlineColor() == 0xFF1A2B3Cu, "native stroke uses active custom brush");
+        options.BorderThickness = 0;
+        Layout(root);
+        Require(popup.GetNativeOutlineColor() == 0, "native stroke disabled when border thickness is zero");
+        options.PopupOutlineColor = OsdOptions.ThemeColor;
         options.BorderThickness = 4;
         options.PopupCorners = PopupCorners.Rounded;
         Layout(root);

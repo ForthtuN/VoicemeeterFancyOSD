@@ -31,6 +31,9 @@ public class OsdWindow : BandWindow
     protected override int GetNativeCornerRadiusPixels(int width, int height, double dpiScale) =>
         Content is OsdControl control ? control.GetNativeCornerRadiusPixels(dpiScale, width, height) : 0;
 
+    protected override uint GetNativeOutlineColor() =>
+        Content is OsdControl control ? control.GetNativeOutlineColor() : 0;
+
     public OsdWindow() : base()
     {
         m_fadeInAnim = new DoubleAnimation()

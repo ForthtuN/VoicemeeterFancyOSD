@@ -41,6 +41,7 @@ public partial class BandWindow
     public bool UseHdrFriendlyOpaqueRenderer { get; set; }
     protected bool IsOpaquePresenting => presenting;
     protected virtual int GetNativeCornerRadiusPixels(int width, int height, double scale) => 0;
+    protected virtual uint GetNativeOutlineColor() => 0;
 
     private bool BeginPresenting()
     {
@@ -159,7 +160,7 @@ public partial class BandWindow
             if(snapshot==null || snapshot.PixelWidth!=w || snapshot.PixelHeight!=h || Math.Abs(snapshot.DpiX-96*dpiScale)>.01)
             {
                 var newSnapshot=new RenderTargetBitmap(w,h,96*dpiScale,96*dpiScale,PixelFormats.Pbgra32);
-                var newFrame=new byte[checked(16+w*h*4)];
+                var newFrame=new byte[checked(20+w*h*4)];
                 if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;
                 snapshot=newSnapshot;
                 frame=newFrame;
@@ -169,15 +170,15 @@ public partial class BandWindow
             bitmap.Clear();
             bitmap.Render(this);
             if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;
-            bitmap.CopyPixels(buffer,w*4,16);
-            // The wire header stays 16 bytes: the width is at most 4096, so its
-            // unused high 16 bits carry the rounded region radius in physical pixels.
-            // Legacy senders still produce radius zero (an ordinary rectangle).
+            bitmap.CopyPixels(buffer,w*4,20);
+            // Flag 0x4000 in the radius field announces one extra ARGB word.
+            // Legacy headers and the 16-byte hide packet remain valid without it.
             int radius = Math.Clamp(GetNativeCornerRadiusPixels(w, h, dpiScale), 0, Math.Min(w, h) / 2);
-            BitConverter.TryWriteBytes(buffer.AsSpan(0,4), w | (radius << 16));
+            BitConverter.TryWriteBytes(buffer.AsSpan(0,4), w | ((radius | 0x4000) << 16));
             BitConverter.TryWriteBytes(buffer.AsSpan(4,4),h);
             BitConverter.TryWriteBytes(buffer.AsSpan(8,4),(int)Math.Round(ActualLeft));
             BitConverter.TryWriteBytes(buffer.AsSpan(12,4),(int)Math.Round(ActualTop));
+            BitConverter.TryWriteBytes(buffer.AsSpan(16,4), radius > 0 ? GetNativeOutlineColor() : 0u);
             if(lastSent!=null && lastSent.AsSpan().SequenceEqual(buffer)) return;
             var pipe=activePresenter.StandardInput.BaseStream;
             if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;

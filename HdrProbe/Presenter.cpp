@@ -16,7 +16,7 @@
 using Microsoft::WRL::ComPtr;
 struct Packet { int32_t w,h,x,y; };
 static_assert(sizeof(Packet)==16);
-struct Frame { Packet p; int radius=0; std::vector<unsigned char> data; };
+struct Frame { Packet p; int radius=0; uint32_t outline=0; std::vector<unsigned char> data; };
 constexpr UINT FrameMessage=WM_APP+1;
 static bool selfCheck=false, protocolCheck=false, frameCheck=false;
 static FILE* logFile=nullptr;
@@ -28,6 +28,7 @@ struct Renderer {
     int w=0,h=0;
     int regionW=-1, regionH=-1, regionRadius=-1;
     bool regionActive=false, regionDisabled=false;
+    std::vector<size_t> outlinePixels;
     static void Check(HRESULT hr) { if(FAILED(hr)) throw hr; }
     void Init(HWND hwnd,int width,int height) {
         HRESULT hr=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx);
@@ -55,6 +56,7 @@ struct Renderer {
     // than changing alpha/composition. Cache by requested pixel shape; never
     // allocate regions for unchanged frames, and square mode has no region.
     void ClearRegion(HWND hwnd) noexcept {
+        outlinePixels.clear();
         if(!regionActive) return;
         if(SetWindowRgn(hwnd,nullptr,IsWindowVisible(hwnd))) {
             regionActive=false;
@@ -63,6 +65,53 @@ struct Renderer {
             fprintf(logFile,"window region clear failed; native presenter retained\n");fflush(logFile);
         }
     }
+    // Cache the one-pixel, four-connected perimeter of the actual GDI region.
+    // The rounded region is convex: each row is one continuous horizontal span.
+    void CacheOutlinePixels(HRGN clip, int width, int height) noexcept {
+        outlinePixels.clear();
+        try {
+            std::vector<std::pair<int,int>> rows(height);
+            for(int y=0;y<height;++y) {
+                int lo=0, hi=width/2;
+                while(lo<hi) {
+                    int mid=(lo+hi)/2;
+                    if(PtInRegion(clip,mid,y)) hi=mid; else lo=mid+1;
+                }
+                int left=lo;
+                lo=width/2; hi=width-1;
+                while(lo<hi) {
+                    int mid=(lo+hi+1)/2;
+                    if(PtInRegion(clip,mid,y)) lo=mid; else hi=mid-1;
+                }
+                rows[y]={left,lo};
+            }
+            for(int y=0;y<height;++y) {
+                const auto [left,right]=rows[y];
+                int innerLeft=left+1, innerRight=right-1;
+                if(y==0 || y==height-1) innerLeft=right+1;
+                else {
+                    innerLeft=(std::max)({innerLeft,rows[y-1].first,rows[y+1].first});
+                    innerRight=(std::min)({innerRight,rows[y-1].second,rows[y+1].second});
+                }
+                for(int x=left;x<=right && x<innerLeft;++x)
+                    outlinePixels.push_back((static_cast<size_t>(y)*width+x)*4);
+                for(int x=(std::max)(innerLeft,innerRight+1);x<=right;++x)
+                    outlinePixels.push_back((static_cast<size_t>(y)*width+x)*4);
+            }
+        } catch(...) {
+            outlinePixels.clear(); // Keep the native renderer if edge caching fails.
+        }
+    }
+
+    static void FlattenPixel(unsigned char* pixel, uint32_t rgb) {
+        unsigned inverse=255u-pixel[3];
+        for(unsigned c=0;c<3;++c) {
+            unsigned base=(rgb>>(8*c))&255u;
+            pixel[c]=static_cast<unsigned char>((std::min)(255u,pixel[c]+(base*inverse+127u)/255u));
+        }
+        pixel[3]=255;
+    }
+
     void ApplyRegion(HWND hwnd, int width, int height, int radius) noexcept {
         if(regionW==width && regionH==height && regionRadius==radius) return;
         regionW=width; regionH=height; regionRadius=radius;
@@ -72,6 +121,7 @@ struct Renderer {
         }
         // GDI excludes the lower/right coordinates from the rounded region bounds.
         HRGN clip=CreateRoundRectRgn(0,0,width+1,height+1,2*radius,2*radius);
+        if(clip) CacheOutlinePixels(clip,width,height);
         if(clip && SetWindowRgn(hwnd,clip,IsWindowVisible(hwnd))) {
             // On success the system owns clip; do not delete it.
             regionActive=true;
@@ -119,6 +169,31 @@ struct Renderer {
         if(!valid) throw E_FAIL;
     }
 
+    // Independently check every pixel against the actual OS region in hidden CI.
+    void VerifyOutlinePixels(HWND hwnd, const Frame& f, const std::vector<unsigned char>& before) {
+        HRGN r=CreateRectRgn(0,0,0,0);
+        if(!r) throw E_FAIL;
+        bool hasRegion=GetWindowRgn(hwnd,r)!=ERROR;
+        bool valid=true;
+        for(int y=0;y<f.p.h && valid;++y) for(int x=0;x<f.p.w && valid;++x) {
+            bool edge=hasRegion && f.outline && PtInRegion(r,x,y) &&
+                (!PtInRegion(r,x-1,y)||!PtInRegion(r,x+1,y)||!PtInRegion(r,x,y-1)||!PtInRegion(r,x,y+1));
+            uint32_t underlay=edge?f.outline:0x000F0F14u;
+            size_t i=(static_cast<size_t>(y)*f.p.w+x)*4;
+            unsigned inverse=255u-before[i+3];
+            for(unsigned c=0;c<3;++c) {
+                unsigned expected=(std::min)(255u,before[i+c]+(((underlay>>(8*c))&255u)*inverse+127u)/255u);
+                if(f.data[i+c]!=expected) valid=false;
+            }
+            if(f.data[i+3]!=255) valid=false;
+        }
+        DeleteObject(r);
+        if(!valid) {
+            if(logFile) {fprintf(logFile,"outline coverage self-check mismatch\n");fflush(logFile);}
+            throw E_FAIL;
+        }
+    }
+
     void Draw(HWND hwnd,Frame& f) {
         auto p=f.p;
         if(!selfCheck && !frameCheck && !SetWindowPos(hwnd,HWND_TOPMOST,p.x,p.y,p.w,p.h,SWP_NOACTIVATE|SWP_SHOWWINDOW)) throw E_FAIL;
@@ -132,14 +207,15 @@ struct Renderer {
         ApplyRegion(hwnd,p.w,p.h,f.radius);
         if(frameCheck) VerifyRegion(hwnd,p,f.radius);
         ComPtr<ID3D11Texture2D> back; Check(chain->GetBuffer(0,IID_PPV_ARGS(&back)));
-        // WPF sends premultiplied BGRA. Blend against the same opaque dark base as the live probe.
-        for(size_t i=0;i<f.data.size();i+=4) {
-            unsigned inverse=255u-f.data[i+3];
-            f.data[i]=static_cast<unsigned char>((std::min)(255u,f.data[i]+(20u*inverse+127u)/255u));
-            f.data[i+1]=static_cast<unsigned char>((std::min)(255u,f.data[i+1]+(15u*inverse+127u)/255u));
-            f.data[i+2]=static_cast<unsigned char>((std::min)(255u,f.data[i+2]+(15u*inverse+127u)/255u));
-            f.data[i+3]=255;
-        }
+        // The clipped HWND has binary coverage. Fill only missing coverage at
+        // its true outer perimeter with the current opaque outline color, not black.
+        // Premultiplied stroke/background contributions and interior opacity survive.
+        std::vector<unsigned char> original;
+        if(frameCheck) original=f.data;
+        if(regionActive && f.outline)
+            for(size_t i:outlinePixels) FlattenPixel(f.data.data()+i,f.outline);
+        for(size_t i=0;i<f.data.size();i+=4) FlattenPixel(f.data.data()+i,0x000F0F14u);
+        if(frameCheck) VerifyOutlinePixels(hwnd,f,original);
         ctx->UpdateSubresource(back.Get(),0,nullptr,f.data.data(),p.w*4,0); back.Reset();
         HRESULT presentHr=chain->Present(1,0);
         if(logFile && ftell(logFile)<524288) {fprintf(logFile,"present tick=%llu visible=%d hr=0x%08lX\n",GetTickCount64(),IsWindowVisible(hwnd),static_cast<unsigned long>(presentHr));fflush(logFile);}
@@ -182,11 +258,16 @@ static void Receive(HWND hwnd,DWORD ui) noexcept {
             // of the formerly width-only field encode the radius in device pixels.
             if(f.p.w<0) {status=3;break;}
             const auto packed=static_cast<uint32_t>(f.p.w);
-            f.radius=static_cast<int>(packed>>16);
+            const auto shape=packed>>16;
+            const bool hasOutline=(shape&0x4000u)!=0;
+            f.radius=static_cast<int>(shape&~0x4000u);
+            f.outline=0;
             f.p.w=static_cast<int32_t>(packed&0xFFFFu);
             const auto p=f.p;
             if(p.h<0||p.w>4096||p.h>4096||p.w*p.h>4194304||(p.w==0)!=(p.h==0)||
                f.radius>(std::min)(p.w,p.h)/2) {status=3;break;}
+            if(hasOutline && (!ReadAll(in,&f.outline,sizeof(f.outline)) ||
+                (f.outline!=0 && (f.outline>>24)!=255u))) {status=3;break;}
             f.data.resize(static_cast<size_t>(p.w)*p.h*4);
             if(!ReadAll(in,f.data.data(),static_cast<DWORD>(f.data.size()))) {status=3;break;}
             {
@@ -208,7 +289,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) {
     if(!RegisterClassW(&cls)) return 1;
     auto hwnd=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,cls.lpszClassName,L"FancyOSD",WS_POPUP,0,0,2,2,nullptr,nullptr,instance,nullptr);
     if(!hwnd) return 1;
-    if(selfCheck) { try {Frame f{{2,2,0,0},0,std::vector<unsigned char>(16,0)};renderer.Draw(hwnd,f);return 0;} catch(...) {return 2;} }
+    if(selfCheck) { try {Frame f{{2,2,0,0},0,0,std::vector<unsigned char>(16,0)};renderer.Draw(hwnd,f);return 0;} catch(...) {return 2;} }
     std::thread(Receive,hwnd,GetCurrentThreadId()).detach();
     MSG msg{};int rc;while((rc=GetMessageW(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     // No static teardown racing the input reader; OS closes process resources.

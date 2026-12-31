@@ -47,6 +47,13 @@ public partial class OsdControl : UserControl
         return (int)Math.Clamp(Math.Round(outer, MidpointRounding.AwayFromZero), 0, Math.Min(width, height) / 2);
     }
 
+    // Only the solid, opaque stroke can replace missing edge coverage in the opaque HWND.
+    internal uint GetNativeOutlineColor() =>
+        AppearanceOptions.BorderThickness > 0 && PopupBorder.BorderBrush is SolidColorBrush brush &&
+        brush.Color.A == 255 && brush.Opacity == 1
+            ? 0xFF000000u | ((uint)brush.Color.R << 16) | ((uint)brush.Color.G << 8) | brush.Color.B
+            : 0;
+
     public bool AllowAutoUpdateSeparators { get; set; } = true;
 
     private double m_scale = 1;
