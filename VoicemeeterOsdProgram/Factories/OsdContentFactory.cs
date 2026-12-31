@@ -1,4 +1,5 @@
-﻿using AtgDev.Voicemeeter.Types;
+using AtgDev.Voicemeeter.Types;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using VoicemeeterOsdProgram.Core.Types;
@@ -43,8 +44,7 @@ public static partial class OsdContentFactory
         element.OsdParent = parent;
         element.IsAlwaysVisible = () =>
         {
-            return !element.IsNeverShow() &&
-                OptionsStorage.Osd.AlwaysShowElements.Contains(type);
+            return IsAlwaysVisible(OptionsStorage.Osd, type);
         };
         element.IsNeverShow = () => OptionsStorage.Osd.NeverShowElements.Contains(type);
 
@@ -57,6 +57,9 @@ public static partial class OsdContentFactory
             InitAnimatedElement(el);
         }
     }
+
+    private static bool IsAlwaysVisible(OsdOptions options, StripElements type) =>
+        !options.NeverShowElements.Contains(type) && options.AlwaysShowElements.Contains(type);
 
     public static void InitAnimatedElement(IOsdAnimatedElement el)
     {
@@ -137,31 +140,33 @@ public static partial class OsdContentFactory
         }
     }
 
-    private static StripControl GetOutputStrip(int stripIndex)
+    private static StripControl GetOutputStrip(int stripIndex, VoicemeeterProperties? previewProperties = null,
+        OsdOptions previewOptions = null, bool allControls = false)
     {
+        var properties = previewProperties ?? m_vmProperties;
         var strip = new StripControl();
 
         var btn = StripButtonFactory.GetMonoWithReverse(strip);
-        MakeButtonParam(BtnType.Mono, StripType.Output, btn, stripIndex);
+        BindButton(BtnType.Mono, StripType.Output, btn, stripIndex, 0, previewOptions, allControls);
         strip.ControlBtnsContainer.Children.Add(btn);
 
-        if (m_vmProperties.type != VoicemeeterType.Standard)
+        if (properties.type != VoicemeeterType.Standard)
         {
             btn = StripButtonFactory.GetEqOn(strip);
-            MakeButtonParam(BtnType.EqOn, StripType.Output, btn, stripIndex);
+            BindButton(BtnType.EqOn, StripType.Output, btn, stripIndex, 0, previewOptions, allControls);
             strip.ControlBtnsContainer.Children.Add(btn);
         }
 
         btn = StripButtonFactory.GetMute(strip);
-        MakeButtonParam(BtnType.Mute, StripType.Output, btn, stripIndex);
+        BindButton(BtnType.Mute, StripType.Output, btn, stripIndex, 0, previewOptions, allControls);
         strip.ControlBtnsContainer.Children.Add(btn);
 
-        switch (m_vmProperties.type)
+        switch (properties.type)
         {
             case VoicemeeterType.Potato:
             case VoicemeeterType.Potato64:
                 btn = StripButtonFactory.GetSel(strip);
-                MakeButtonParam(BtnType.Sel, StripType.Output, btn, stripIndex);
+                BindButton(BtnType.Sel, StripType.Output, btn, stripIndex, 0, previewOptions, allControls);
                 strip.AdditionalControlBtns.Children.Add(btn);
                 break;
         }
@@ -169,35 +174,37 @@ public static partial class OsdContentFactory
         return strip;
     }
 
-    private static StripControl GetInput(int stripIndex)
+    private static StripControl GetInput(int stripIndex, VoicemeeterProperties? previewProperties = null,
+        OsdOptions previewOptions = null, bool allControls = false)
     {
+        var properties = previewProperties ?? m_vmProperties;
         var strip = new StripControl();
 
         var btn = StripButtonFactory.GetSolo(strip);
-        MakeButtonParam(BtnType.Solo, StripType.Input, btn, stripIndex);
+        BindButton(BtnType.Solo, StripType.Input, btn, stripIndex, 0, previewOptions, allControls);
         strip.ControlBtnsContainer.Children.Add(btn);
 
         btn = StripButtonFactory.GetMute(strip);
-        MakeButtonParam(BtnType.Mute, StripType.Input, btn, stripIndex);
+        BindButton(BtnType.Mute, StripType.Input, btn, stripIndex, 0, previewOptions, allControls);
         strip.ControlBtnsContainer.Children.Add(btn);
 
         // adding A1, A2, ... buttons
-        for (int i = 0; i < m_vmProperties.hardOutputs; i++)
+        for (int i = 0; i < properties.hardOutputs; i++)
         {
             var busIndex = i + 1;
-            var name = (m_vmProperties.hardOutputs == 1) ? $"A" : $"A{busIndex}";
+            var name = (properties.hardOutputs == 1) ? "A" : $"A{busIndex}";
             var btnCont = StripButtonFactory.GetBusSelect(strip, name);
-            MakeButtonParam(BtnType.A, StripType.Input, btnCont, stripIndex, busIndex);
+            BindButton(BtnType.A, StripType.Input, btnCont, stripIndex, busIndex, previewOptions, allControls);
             strip.BusBtnsContainer.Children.Add(btnCont);
         }
 
         // adding B1, B2, ... buttons
-        for (int i = 0; i < m_vmProperties.virtOutputs; i++)
+        for (int i = 0; i < properties.virtOutputs; i++)
         {
             var busIndex = i + 1;
-            var name = (m_vmProperties.virtOutputs == 1) ? $"B" : $"B{busIndex}";
+            var name = (properties.virtOutputs == 1) ? "B" : $"B{busIndex}";
             var btnCont = StripButtonFactory.GetBusSelect(strip, name);
-            MakeButtonParam(BtnType.B, StripType.Input, btnCont, stripIndex, busIndex);
+            BindButton(BtnType.B, StripType.Input, btnCont, stripIndex, busIndex, previewOptions, allControls);
             strip.BusBtnsContainer.Children.Add(btnCont);
         }
 
@@ -209,13 +216,83 @@ public static partial class OsdContentFactory
         return GetInput(stripIndex);
     }
 
-    private static StripControl GetHardwareInputStrip(int stripIndex)
+    private static StripControl GetHardwareInputStrip(int stripIndex, VoicemeeterProperties? previewProperties = null,
+        OsdOptions previewOptions = null, bool allControls = false)
     {
-        var strip = GetInput(stripIndex);
+        var strip = GetInput(stripIndex, previewProperties, previewOptions, allControls);
         var btn = StripButtonFactory.GetMono(strip);
-        MakeButtonParam(BtnType.Mono, StripType.Input, btn, stripIndex);
+        BindButton(BtnType.Mono, StripType.Input, btn, stripIndex, 0, previewOptions, allControls);
         strip.ControlBtnsContainer.Children.Insert(0, btn);
         return strip;
+    }
+
+    // Use the same strip construction as the real OSD; preview bindings are strictly
+    // local and never create mixer parameters, subscribe to live values or write gain.
+    private static void BindButton(BtnType btnType, StripType stripType, ButtonContainer button,
+        int stripIndex, int busIndex, OsdOptions previewOptions, bool allControls)
+    {
+        if (previewOptions is null)
+        {
+            MakeButtonParam(btnType, stripType, button, stripIndex, busIndex);
+            return;
+        }
+        StripElements? element = btnType switch
+        {
+            BtnType.Mono => StripElements.Mono, BtnType.Mute => StripElements.Mute,
+            BtnType.Solo => StripElements.Solo, BtnType.EqOn => StripElements.EQ,
+            BtnType.A or BtnType.B => StripElements.Buses, _ => null
+        };
+        button.IsAnimationsEnabled = () => false;
+        button.Visibility = allControls || (element is StripElements type && IsAlwaysVisible(previewOptions, type))
+            ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    }
+
+    internal static int GainPreviewCapacity(OsdOptions options, VoicemeeterType type)
+    {
+        if (options.NeverShowElements.Contains(StripElements.Fader)) return 0;
+        var properties = new VoicemeeterProperties(type == VoicemeeterType.None ? VoicemeeterType.Banana : type);
+        int total = properties.hardInputs + properties.virtInputs + properties.hardOutputs + properties.virtOutputs;
+        int available = 0;
+        for (int i = 0; i < total; i++)
+            if (!options.IgnoreStripsIndexes.Contains((uint)i)) available++;
+        return Math.Min(8, available);
+    }
+
+    internal static void FillGainPreview(OsdControl popup, VoicemeeterType type, int requestedCount, bool allControls = false)
+    {
+        var properties = new VoicemeeterProperties(type == VoicemeeterType.None ? VoicemeeterType.Banana : type);
+        var options = popup.AppearanceOptions;
+        popup.MainContent.Children.Clear();
+        if (!allControls && options.NeverShowElements.Contains(StripElements.Fader)) return;
+        double[] values = { -12, 0, 3, -6, -18, -3, -9, -15 };
+        int inputs = properties.hardInputs + properties.virtInputs;
+        int outputs = properties.hardOutputs + properties.virtOutputs;
+        int count = Math.Clamp(requestedCount, 1, values.Length);
+        // Prefer output channels for gain previews; then use actual input types.
+        for (int i = 0; i < outputs + inputs && popup.MainContent.Children.Count < count; i++)
+        {
+            bool output = i < outputs;
+            int index = output ? i : i - outputs;
+            int runtimeIndex = output ? inputs + index : index;
+            if (!allControls && options.IgnoreStripsIndexes.Contains((uint)runtimeIndex)) continue;
+            bool hardwareInput = !output && index < properties.hardInputs;
+            var strip = output ? GetOutputStrip(index, properties, options, allControls)
+                : hardwareInput ? GetHardwareInputStrip(index, properties, options, allControls)
+                : GetInput(index, properties, options, allControls);
+            strip.IsAnimationsEnabled = () => false;
+            strip.FaderCont.IsAnimationsEnabled = () => false;
+            strip.LimiterCont.IsAnimationsEnabled = () => false;
+            strip.StripLabel.Text = output
+                ? index < properties.hardOutputs
+                    ? properties.hardOutputs == 1 ? "A" : $"A{index + 1}"
+                    : properties.virtOutputs == 1 ? "B" : $"B{index - properties.hardOutputs + 1}"
+                : hardwareInput ? $"HardIn{index + 1}" : $"VirtIn{index - properties.hardInputs + 1}";
+            strip.FaderCont.SetDisplayedValue(values[popup.MainContent.Children.Count], false);
+            strip.LimiterCont.Visibility = !output && properties.type != VoicemeeterType.Standard &&
+                (allControls || IsAlwaysVisible(options, StripElements.Limiter))
+                    ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+            popup.MainContent.Children.Add(strip);
+        }
     }
 
     internal unsafe static void OptimizeParams(VoicemeeterParameterBase[] vmParams)

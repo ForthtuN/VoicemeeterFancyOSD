@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using AtgDev.Voicemeeter.Types;
+using VoicemeeterOsdProgram.Factories;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -80,7 +83,7 @@ internal static class AppearanceSmoke
     private static void CheckPopup(Application app)
     {
         var options = new OsdOptions();
-        var popup = Osd.CreatePreviewPopup(options);
+        var popup = Osd.CreatePreviewPopup(options, allControls: true);
         popup.AllowAutoUpdateSeparators = false;
         var root = new Border { Background = Brushes.Gray, Padding = new Thickness(10), Child = popup };
         using var source = HiddenSource(root, 640, 500);
@@ -88,7 +91,7 @@ internal static class AppearanceSmoke
         var border = (Border)popup.FindName("PopupBorder");
         var strips = popup.MainContent.Children.Cast<StripControl>().ToArray();
         var faders = strips.Select(s => (ClrChangeSlider)s.FaderCont.FindName("Fader")).ToArray();
-        var mute = strips.Select(s => ((ButtonContainer)s.ControlBtnsContainer.Children[0]).Btn).ToArray();
+        var mute = strips.Select(s => s.ControlBtnsContainer.Children.Cast<ButtonContainer>().Last().Btn).ToArray();
 
         foreach (var theme in Enum.GetValues<PopupTheme>())
         foreach (var corners in Enum.GetValues<PopupCorners>())
@@ -147,13 +150,13 @@ internal static class AppearanceSmoke
     {
         string output = Environment.GetEnvironmentVariable("FANCYOSD_PREVIEW_DIR");
         var options = new OsdOptions();
-        var popup = Osd.CreatePreviewPopup(options);
+        var popup = Osd.CreatePreviewPopup(options, allControls: true);
         var root = new Border { Background = new SolidColorBrush(Color.FromRgb(71, 80, 91)), Padding = new Thickness(16), Child = popup };
         using var source = HiddenSource(root, 640, 500);
         var border = (Border)popup.FindName("PopupBorder");
         var strip = (StripControl)popup.MainContent.Children[0];
         var fader = (ClrChangeSlider)strip.FaderCont.FindName("Fader");
-        var button = ((ButtonContainer)strip.ControlBtnsContainer.Children[0]).Btn;
+        var button = strip.ControlBtnsContainer.Children.Cast<ButtonContainer>().Last().Btn;
 
         void Save(string name)
         {
@@ -348,6 +351,38 @@ internal static class AppearanceSmoke
         PopupAppearance.SelectTheme(options, PopupTheme.GtaVI);
         var popup = Osd.CreatePreviewPopup(options);
         Require(popup.MainContent.Children.Count == 3, "default preview count");
+        var first=(StripControl)popup.MainContent.Children[0];
+        Require(first.StripLabel.Text=="A1" && first.FaderCont.Visibility==Visibility.Visible &&
+            first.LimiterCont.Visibility==Visibility.Collapsed &&
+            first.ControlBtnsContainer.Children.Cast<ButtonContainer>().All(b=>b.Visibility==Visibility.Collapsed),
+            "Banana gain change shows A1 and fader only by default");
+        options.AlwaysShowElements=ImmutableHashSet.Create(StripElements.Mute,StripElements.EQ);
+        Osd.SetPreviewChannelCount(popup,1);
+        first=(StripControl)popup.MainContent.Children[0];
+        Require(first.ControlBtnsContainer.Children.Cast<ButtonContainer>().Count(b=>b.Visibility==Visibility.Visible)==2,
+            "configured always-show controls visible");
+        options.NeverShowElements=ImmutableHashSet.Create(StripElements.Mute);
+        Osd.SetPreviewChannelCount(popup,1);
+        first=(StripControl)popup.MainContent.Children[0];
+        Require(first.ControlBtnsContainer.Children.Cast<ButtonContainer>().Count(b=>b.Visibility==Visibility.Visible)==1,
+            "never-show overrides always-show");
+        options.NeverShowElements=ImmutableHashSet.Create(StripElements.Fader);
+        Osd.SetPreviewChannelCount(popup,1);
+        Require(popup.MainContent.Children.Count==0 && OsdContentFactory.GainPreviewCapacity(options,VoicemeeterType.Banana)==0,
+            "hidden fader gain event has no popup");
+        options.AlwaysShowElements=ImmutableHashSet<StripElements>.Empty;
+        options.NeverShowElements=ImmutableHashSet<StripElements>.Empty;
+        options.IgnoreStripsIndexes=ImmutableHashSet.Create(5u);
+        Osd.SetPreviewChannelCount(popup,1);
+        Require(((StripControl)popup.MainContent.Children[0]).StripLabel.Text=="A2","ignored A1 is skipped");
+        options.IgnoreStripsIndexes=ImmutableHashSet<uint>.Empty;
+        Osd.SetPreviewChannelCount(popup,8,VoicemeeterType.Standard);
+        Require(popup.MainContent.Children.Count==5 && ((StripControl)popup.MainContent.Children[0]).StripLabel.Text=="A",
+            "Standard has only five channels and singular output names");
+        Osd.SetPreviewChannelCount(popup,8,VoicemeeterType.Potato);
+        Require(popup.MainContent.Children.Count==8 && ((StripControl)popup.MainContent.Children[7]).StripLabel.Text=="B3",
+            "Potato output channel layout");
+        Osd.SetPreviewChannelCount(popup,3);
         var root = new Border { Background = Brushes.DimGray, Padding = new Thickness(10), Child = popup };
         using var source = HiddenSource(root, 800, 620);
         string output = Environment.GetEnvironmentVariable("FANCYOSD_PREVIEW_DIR");

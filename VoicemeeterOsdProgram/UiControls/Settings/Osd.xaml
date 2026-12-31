@@ -221,7 +221,7 @@
         <TextBlock x:Name="PresetStatus" TextWrapping="Wrap" Margin="4,0,4,4" AutomationProperties.LiveSetting="Polite"/>
         <Separator Margin="4,10,4,8"/>
         <DockPanel LastChildFill="True" Margin="4,0,4,4">
-            <Button DockPanel.Dock="Right" Content="Larger preview" Click="OnPreviewPopup" ToolTip="Preview only; does not change Voicemeeter volume"/>
+            <Button x:Name="LargerPreviewButton" DockPanel.Dock="Right" Content="Larger preview" Click="OnPreviewPopup" ToolTip="Preview only; does not change Voicemeeter volume"/>
             <TextBlock Text="Live popup preview" VerticalAlignment="Center" FontWeight="Bold"/>
         </DockPanel>
         <DockPanel LastChildFill="False" Margin="4,0,4,6">
@@ -230,9 +230,10 @@
                       SelectionChanged="OnPreviewChannelCountChanged" AutomationProperties.Name="Preview channel count"
                       ToolTip="Number of sample mixer channels in both previews"/>
         </DockPanel>
-        <Border Background="#47505B" CornerRadius="6" Padding="10" Margin="4,0,4,4">
+        <TextBlock x:Name="PreviewEmptyMessage" Text="Gain changes are hidden by the current visibility settings." TextWrapping="Wrap" Visibility="Collapsed" Margin="4,0,4,4"/>
+        <Border x:Name="InlinePreviewBorder" Background="#47505B" CornerRadius="6" Padding="10" Margin="4,0,4,4">
             <ContentControl x:Name="InlinePreview" HorizontalContentAlignment="Center" IsHitTestVisible="False"/>
         </Border>
-        <TextBlock Text="Sample channels and levels only; no mixer changes. HDR mode remains opaque; outer transparency is unavailable." TextWrapping="Wrap" Margin="4,0,4,4"/>
+        <TextBlock Text="Gain-change sample with current visibility settings, mixer type and appearance. Levels are illustrative; native HDR composition may differ slightly." TextWrapping="Wrap" Margin="4,0,4,4"/>
     </StackPanel>
 </UserControl>

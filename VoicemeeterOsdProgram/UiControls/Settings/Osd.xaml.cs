@@ -5,6 +5,9 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.ComponentModel;
+using AtgDev.Voicemeeter.Types;
+using VoicemeeterOsdProgram.Core;
+using VoicemeeterOsdProgram.Factories;
 using VoicemeeterOsdProgram.Types;
 using VoicemeeterOsdProgram.UiControls.OSD.Strip;
 using VoicemeeterOsdProgram.UiControls.OSD;
@@ -16,11 +19,8 @@ public partial class Osd : UserControl
 {
     private sealed record ThemeChoice(PopupTheme Theme, string Label);
     private const int DefaultPreviewChannelCount = 3;
-    private static readonly (string Label, double Value)[] PreviewChannels =
-    {
-        ("Game", -12), ("Chat", 0), ("Music", 3), ("Mic", -6),
-        ("Aux", -18), ("VAIO", -3), ("B1", -9), ("B2", -15)
-    };
+    private bool syncingPreviewCount;
+    private VoicemeeterType previewType = VoicemeeterType.Banana;
     private readonly OsdOptions previewOptions = new();
     private OsdControl inlinePopup;
     private bool syncingTheme;
@@ -40,7 +40,7 @@ public partial class Osd : UserControl
         PopupCornersSelect.ItemsSource = Enum.GetValues<PopupCorners>();
         FaderStyleSelect.ItemsSource = Enum.GetValues<PopupFaderStyle>();
         IconStyleSelect.ItemsSource = Enum.GetValues<PopupIconStyle>();
-        PreviewChannelCountSelect.ItemsSource = Enumerable.Range(1, PreviewChannels.Length);
+        PreviewChannelCountSelect.ItemsSource = Enumerable.Range(1, 8);
         PreviewChannelCountSelect.SelectedItem = DefaultPreviewChannelCount;
         DataContext = OptionsStorage.Osd;
         Loaded += OnLoaded;
@@ -55,12 +55,13 @@ public partial class Osd : UserControl
         OptionsStorage.Osd.PropertyChanged += OnAppearanceChanged;
         if (inlinePopup is null)
         {
-            inlinePopup = CreatePreviewPopup(previewOptions, channelCount: SelectedPreviewChannelCount);
+            inlinePopup = CreatePreviewPopup(previewOptions, channelCount: SelectedPreviewChannelCount, type: previewType);
             inlinePopup.MaxW = 420;
             inlinePopup.MaxH = 230;
             InlinePreview.Content = inlinePopup;
         }
         RefreshAppearance();
+        RefreshPreviewLayout();
         RefreshPresets();
     }
 
@@ -69,6 +70,9 @@ public partial class Osd : UserControl
     private void OnAppearanceChanged(object sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(OsdOptions.PopupPresets)) RefreshPresets();
+        else if (e.PropertyName is nameof(OsdOptions.AlwaysShowElements) or nameof(OsdOptions.NeverShowElements) or
+            nameof(OsdOptions.IgnoreStripsIndexes) or nameof(OsdOptions.IsInteractable) or nameof(OsdOptions.UseHdrFriendlyOpaqueRenderer))
+            RefreshPreviewLayout();
         else if (e.PropertyName is nameof(OsdOptions.PopupTheme) or nameof(OsdOptions.PopupCorners) or
             nameof(OsdOptions.PopupOutlineColor) or nameof(OsdOptions.PopupFaderColor) or nameof(OsdOptions.PopupBackgroundColor) or
             nameof(OsdOptions.PopupFaderStyle) or nameof(OsdOptions.PopupIconStyle) or nameof(OsdOptions.Scale) or
@@ -190,11 +194,45 @@ public partial class Osd : UserControl
     private int SelectedPreviewChannelCount =>
         PreviewChannelCountSelect.SelectedItem is int count ? count : DefaultPreviewChannelCount;
 
+    private static void CopyPreviewLayout(OsdOptions from, OsdOptions to)
+    {
+        to.AlwaysShowElements = from.AlwaysShowElements;
+        to.NeverShowElements = from.NeverShowElements;
+        to.IgnoreStripsIndexes = from.IgnoreStripsIndexes;
+        to.IsInteractable = from.IsInteractable;
+        to.UseHdrFriendlyOpaqueRenderer = from.UseHdrFriendlyOpaqueRenderer;
+    }
+
+    private static Brush PreviewBackdrop(OsdOptions options) =>
+        new SolidColorBrush(options.UseHdrFriendlyOpaqueRenderer && !options.IsInteractable
+            ? Color.FromRgb(15,15,20) : Color.FromRgb(71,80,91));
+
+    private void RefreshPreviewLayout()
+    {
+        if (inlinePopup is null) return;
+        CopyPreviewLayout(OptionsStorage.Osd, previewOptions);
+        previewType = VoicemeeterApiClient.ProgramType;
+        int capacity = OsdContentFactory.GainPreviewCapacity(previewOptions, previewType);
+        int count = Math.Min(SelectedPreviewChannelCount, Math.Max(1, capacity));
+        syncingPreviewCount = true;
+        try
+        {
+            PreviewChannelCountSelect.ItemsSource = Enumerable.Range(1, capacity);
+            PreviewChannelCountSelect.SelectedItem = capacity > 0 ? count : null;
+        }
+        finally { syncingPreviewCount = false; }
+        PreviewChannelCountSelect.IsEnabled = capacity > 0;
+        LargerPreviewButton.IsEnabled = capacity > 0;
+        PreviewEmptyMessage.Visibility = capacity == 0 ? Visibility.Visible : Visibility.Collapsed;
+        InlinePreviewBorder.Visibility = capacity == 0 ? Visibility.Collapsed : Visibility.Visible;
+        InlinePreviewBorder.Background = PreviewBackdrop(previewOptions);
+        SetPreviewChannelCount(inlinePopup, count, previewType);
+    }
+
     private void OnPreviewChannelCountChanged(object sender, SelectionChangedEventArgs e)
     {
-        // Reuse the same isolated options and control; no new appearance subscription,
-        // mixer API call, persistent option or native presenter is involved.
-        if (inlinePopup is not null) SetPreviewChannelCount(inlinePopup, SelectedPreviewChannelCount);
+        if (!syncingPreviewCount && inlinePopup is not null)
+            SetPreviewChannelCount(inlinePopup, SelectedPreviewChannelCount, previewType);
     }
 
     private void OnPreviewPopup(object sender, RoutedEventArgs e)
@@ -211,47 +249,24 @@ public partial class Osd : UserControl
         };
         var snapshot = new OsdOptions();
         PopupPreset.Capture("Preview", OptionsStorage.Osd).Apply(snapshot);
-        var popup = CreatePreviewPopup(snapshot, channelCount: SelectedPreviewChannelCount);
+        CopyPreviewLayout(OptionsStorage.Osd, snapshot);
+        preview.Background = PreviewBackdrop(snapshot);
+        var popup = CreatePreviewPopup(snapshot, channelCount: SelectedPreviewChannelCount, type: previewType);
         popup.Margin = new Thickness(18);
         preview.Content = popup;
         preview.ShowDialog();
     }
 
     internal static OsdControl CreatePreviewPopup(OsdOptions options, BitmapSource artwork = null,
-        int channelCount = DefaultPreviewChannelCount)
+        int channelCount = DefaultPreviewChannelCount, VoicemeeterType type = VoicemeeterType.Banana, bool allControls = false)
     {
         var popup = new OsdControl(options, artwork) { IsHitTestVisible = false };
         popup.MaxW = 700; popup.MaxH = 500; popup.Scale = options.Scale;
-        SetPreviewChannelCount(popup, channelCount);
+        SetPreviewChannelCount(popup, channelCount, type, allControls);
         return popup;
     }
 
-    internal static void SetPreviewChannelCount(OsdControl popup, int count)
-    {
-        count = Math.Clamp(count, 1, PreviewChannels.Length);
-        popup.MainContent.Children.Clear();
-        foreach (var (label, value) in PreviewChannels.Take(count))
-        {
-            var strip = new StripControl { IsAnimationsEnabled = () => false };
-            strip.StripLabel.Text = label;
-            strip.LimiterCont.Visibility = Visibility.Collapsed;
-            strip.FaderCont.SetDisplayedValue(value, false);
-            var mute = new ButtonContainer();
-            mute.Btn.Style = (Style)mute.Resources["MuteBtnStyle"];
-            var muteIcon = new VoicemeeterOsdProgram.UiControls.Icon { Style = (Style)mute.Resources["MuteIcon"], Margin = new Thickness(1) };
-            mute.Btn.Icon = muteIcon;
-            mute.Btn.SetCurrentValue(OutlineTglBtn.StateProperty, label == "Chat" ? 1u : 0u);
-            strip.ControlBtnsContainer.Children.Add(mute);
-            var mono = new ButtonContainer();
-            mono.Btn.Style = (Style)mono.Resources["MonoBtnStyle"];
-            mono.Btn.Icon = new VoicemeeterOsdProgram.UiControls.Icon { Style = (Style)mono.Resources["MonoIcon"], Margin = new Thickness(2) };
-            mono.Btn.SetCurrentValue(OutlineTglBtn.StateProperty, label == "Game" ? 1u : 0u);
-            strip.ControlBtnsContainer.Children.Add(mono);
-            var bus = new ButtonContainer();
-            bus.Btn.Content = "A1";
-            bus.Btn.SetCurrentValue(OutlineTglBtn.StateProperty, label == "Music" ? 0u : 1u);
-            strip.ControlBtnsContainer.Children.Add(bus);
-            popup.MainContent.Children.Add(strip);
-        }
-    }
+    internal static void SetPreviewChannelCount(OsdControl popup, int count,
+        VoicemeeterType type = VoicemeeterType.Banana, bool allControls = false) =>
+        OsdContentFactory.FillGainPreview(popup, type, count, allControls);
 }
