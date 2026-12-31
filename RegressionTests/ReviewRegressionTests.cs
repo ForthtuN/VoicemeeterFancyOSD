@@ -278,8 +278,13 @@ public class ReviewRegressionTests
         int arm = invalidate.IndexOf("restoreAfterDisplayChange = restore;", StringComparison.Ordinal);
         int reset = invalidate.IndexOf("ResetPresenter();", StringComparison.Ordinal);
         Assert.True(cancel >= 0 && duplicate > cancel && publish > duplicate && arm > publish && reset > arm);
-        Assert.Contains("if (restoreAfterDisplayChange)", invalidate[reset..]);
-        Assert.Contains("if (!restoreAfterDisplayChange || presenterShuttingDown", invalidate);
+        Assert.Contains("QueueDisplayRestore();", invalidate[reset..]);
+        int queueStart = source.IndexOf("private void QueueDisplayRestore()", StringComparison.Ordinal);
+        Assert.True(queueStart >= 0 && queueStart < begin);
+        var queue = source[queueStart..begin];
+        Assert.Contains("if (!restoreAfterDisplayChange || displayRestoreQueued", queue);
+        Assert.Contains("!PresenterRecoveryPolicy.CanRunRestore(nativeStartupInProgress, resettingPresenter, presenterShuttingDown)", queue);
+        Assert.Contains("restoreAfterDisplayChange = false;", queue);
         Assert.DoesNotContain("restoreAfterDisplayChange = true;", invalidate[reset..]);
         var exit = ProductSource("Interop/BandWindow.Ext.cs");
         int shutdown = exit.IndexOf("presenterShuttingDown = true;", StringComparison.Ordinal);
@@ -296,11 +301,11 @@ public class ReviewRegressionTests
         int afterLayout = presenter.IndexOf("!ReferenceEquals(presenter, activePresenter)", layout, StringComparison.Ordinal);
         int render = presenter.IndexOf("bitmap.Render(this);", afterLayout, StringComparison.Ordinal);
         int afterRender = presenter.IndexOf("!ReferenceEquals(presenter, activePresenter)", render, StringComparison.Ordinal);
-        int send = presenter.IndexOf("send=Task.Run(", afterRender, StringComparison.Ordinal);
+        int send = presenter.IndexOf("TrackPresenterWrite(Task.Run(", afterRender, StringComparison.Ordinal);
         Assert.True(layout >= 0 && afterLayout > layout && render > afterLayout && afterRender > render && send > afterRender);
         var window = ProductSource("Interop/BandWindow.cs");
         int begin = window.IndexOf("if (BeginPresenting())", StringComparison.Ordinal);
-        int blocked = window.IndexOf("if (_isRenderSourceInvalidated || presenterShuttingDown) return;", begin, StringComparison.Ordinal);
+        int blocked = window.IndexOf("if (_isRenderSourceInvalidated || presenterShuttingDown || Visibility != Visibility.Visible) return;", begin, StringComparison.Ordinal);
         int show = window.IndexOf("if (TopMost)", blocked, StringComparison.Ordinal);
         Assert.True(begin >= 0 && blocked > begin && show > blocked);
     }
