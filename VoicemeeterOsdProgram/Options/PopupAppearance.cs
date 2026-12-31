@@ -142,7 +142,8 @@ public static class PopupAppearance
         resources["OsdIconStyle"] = options.PopupIconStyle;
         resources["OsdFaderTrackWidth"] = trackWidth;
         resources["OsdFaderTrackRadius"] = new CornerRadius(trackWidth / 2);
-        resources["OsdFaderTrackHalfWidth"] = trackWidth / 2;
+        resources["OsdFaderTrackCapHeight"] = options.PopupFaderStyle == PopupFaderStyle.Classic ? 20d : 21d;
+        resources["OsdFaderTrackCapFillHeight"] = options.PopupFaderStyle == PopupFaderStyle.Classic ? 10d : 22d - trackWidth / 2;
         resources["OsdFaderTrackBrush"] = options.PopupFaderStyle == PopupFaderStyle.Classic
             ? Brushes.Transparent : BrushOf(light ? "#D5DEE7" : "#454454");
         resources["OsdIconRadius"] = new CornerRadius(options.PopupIconStyle == PopupIconStyle.Classic ? 6 : 11);

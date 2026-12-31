@@ -128,7 +128,7 @@ jobs:
           Get-FileHash $bin,x64/Release/VoicemeeterFancyOsd.dll | Format-List
 
       - name: Package and verify Windows archives
-        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master' || github.ref_name == 'fix/hdr-hwnd-startup'
+        if: github.ref_name == 'fix/fancyosd-reviewed' || github.ref_name == 'master' || github.ref_name == 'fix/hdr-hwnd-startup' || github.ref_name == 'feature/appearance-v2'
         shell: pwsh
         run: ./scripts/package-release.ps1
 
@@ -143,7 +143,7 @@ jobs:
 
 
       - name: Upload candidate release-layout archives
-        if: github.ref_name == 'fix/hdr-hwnd-startup'
+        if: github.ref_name == 'fix/hdr-hwnd-startup' || github.ref_name == 'feature/appearance-v2'
         uses: actions/upload-artifact@v4
         with:
           name: FancyOSD-candidate-release-${{ github.run_number }}

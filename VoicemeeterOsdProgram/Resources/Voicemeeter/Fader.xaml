@@ -129,13 +129,13 @@
                     <Grid VerticalAlignment="Stretch">
                         <Border VerticalAlignment="Bottom" BorderThickness="0">
                             <Canvas Name="BottomFill" Margin="-1" 
-                                    Height="{Binding RelativeSource={RelativeSource Self}, Path=ActualWidth}" 
+                                    Height="{DynamicResource OsdFaderTrackCapHeight}"
                                     Width="{Binding ElementName=TrackWrap, Path=ActualWidth}">
                                 <Ellipse Width="{Binding ElementName=TrackWrap, Path=ActualWidth}" 
-                                         Height="{Binding RelativeSource={RelativeSource Self}, Path=ActualWidth}" Fill="{TemplateBinding Background}"></Ellipse>
+                                         Height="{Binding RelativeSource={RelativeSource Self}, Path=ActualWidth}" Canvas.Bottom="0" Fill="{TemplateBinding Background}"></Ellipse>
                                 <Rectangle Width="{Binding ElementName=TrackWrap, Path=ActualWidth}" 
                                            Fill="{TemplateBinding Background}"
-                                           Height="{DynamicResource OsdFaderTrackHalfWidth}" Canvas.Top="-1"/>
+                                           Height="{DynamicResource OsdFaderTrackCapFillHeight}" Canvas.Top="-1"/>
                             </Canvas>
                         </Border>
                         <Border x:Name="TrackBackground" Background="Transparent" Margin="0,21,0,21" Grid.Row="0">
