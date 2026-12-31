@@ -11,6 +11,10 @@ def header(w, h, x=0, y=0, radius=0):
 def verify(payload, expected, mode="--protocol-check"):
     result = subprocess.run([exe, mode], input=payload, cwd=os.path.dirname(exe), timeout=15)
     if result.returncode != expected:
+        log_path = os.path.join(os.path.dirname(exe), "hdr-hwnd-presenter.log")
+        if os.path.exists(log_path):
+            with open(log_path, encoding="utf-8", errors="replace") as log:
+                print(log.read(), flush=True)
         raise AssertionError((expected, result.returncode, len(payload)))
 
 verify(b"", 0)
