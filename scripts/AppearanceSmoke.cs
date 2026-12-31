@@ -29,6 +29,7 @@ internal static class AppearanceSmoke
             });
 
         CheckPopup(app);
+        CheckAppearanceV2();
         CheckPicker();
         CheckBlockedPresenterHide();
         CheckStartupDisplayRecovery();
@@ -92,7 +93,8 @@ internal static class AppearanceSmoke
             options.PopupCorners = corners;
             Layout(root);
             Require(border.CornerRadius.TopLeft == (corners == PopupCorners.Square ? 0 : corners == PopupCorners.Rounded ? 16 : 8), "outer corner");
-            Require(ReadColor(border.Background) == (Color)popup.Resources["OsdSurfaceColor"], "popup surface");
+            if (PopupAppearance.HasCuratedBackground(theme)) Require(border.Background is LinearGradientBrush, "curated surface gradient");
+            else Require(ReadColor(border.Background) == (Color)popup.Resources["OsdSurfaceColor"], "popup surface");
             Require(ReadColor(border.BorderBrush) == (Color)ColorConverter.ConvertFromString(PopupAppearance.EffectiveOutlineColor(options)), "popup outline");
             Require(ReadColor(faders[0].Background) == (Color)popup.Resources["FaderNormalColor"], "stationary negative");
             Require(ReadColor(faders[1].Background) == (Color)popup.Resources["FaderNormalColor"], "stationary zero");
@@ -134,7 +136,73 @@ internal static class AppearanceSmoke
         options.BackgroundOpacity = 0.42; Layout(root);
         Require(Math.Abs(border.Background.Opacity - 0.42) < 1e-6, "opacity");
         Require((Color)app.Resources["VmBgMainColor"] == Color.FromRgb(44,61,77), "global settings palette unchanged");
-        Console.WriteLine("Popup: 9 combinations, live colors, independent resets, scale 0.5/1/2, 96/144/192 DPI.");
+        Console.WriteLine("Popup: 12 theme/corner combinations, live colors, independent resets, scale 0.5/1/2, 96/144/192 DPI.");
+    }
+
+    private static void CheckAppearanceV2()
+    {
+        string output = Environment.GetEnvironmentVariable("FANCYOSD_PREVIEW_DIR");
+        var options = new OsdOptions();
+        var popup = Osd.CreatePreviewPopup(options);
+        var root = new Border { Background = new SolidColorBrush(Color.FromRgb(71, 80, 91)), Padding = new Thickness(16), Child = popup };
+        using var source = HiddenSource(root, 640, 500);
+        var border = (Border)popup.FindName("PopupBorder");
+        var strip = (StripControl)popup.MainContent.Children[0];
+        var fader = (ClrChangeSlider)strip.FaderCont.FindName("Fader");
+        var button = ((ButtonContainer)strip.ControlBtnsContainer.Children[0]).Btn;
+
+        void Save(string name)
+        {
+            Layout(root);
+            if (string.IsNullOrEmpty(output)) return;
+            System.IO.Directory.CreateDirectory(output);
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * 1.5),
+                (int)Math.Ceiling(root.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream = System.IO.File.Create(System.IO.Path.Combine(output, name + ".png"));
+            png.Save(stream);
+        }
+        foreach (var theme in Enum.GetValues<PopupTheme>())
+        {
+            PopupAppearance.SelectTheme(options, theme);
+            Layout(root);
+            Require((PopupFaderStyle)fader.Tag == options.PopupFaderStyle, "theme fader style");
+            Require((PopupIconStyle)button.Tag == options.PopupIconStyle, "theme button style");
+            Save(theme.ToString());
+        }
+
+        PopupAppearance.SelectTheme(options, PopupTheme.GtaVI);
+        options.PopupBackgroundColor = "#FFFFFF"; // INI/preset cannot override the curated surface.
+        options.PopupOutlineColor = "#FAF2E0";
+        options.PopupFaderColor = "#72D7FF";
+        options.PopupCorners = PopupCorners.Square;
+        options.PopupIconStyle = PopupIconStyle.Classic;
+        options.PopupFaderStyle = PopupFaderStyle.Slim;
+        options.BackgroundOpacity = 0.75;
+        Layout(root);
+        Require(border.Background is LinearGradientBrush gradient && gradient.GradientStops.Count == 3 && Math.Abs(gradient.Opacity - 0.75) < 1e-6, "curated gradient survives opacity and override");
+        Require(ReadColor(border.BorderBrush) == (Color)ColorConverter.ConvertFromString("#FAF2E0"), "GTA outline override");
+        Require(ReadColor(fader.Background) == (Color)ColorConverter.ConvertFromString("#72D7FF"), "GTA fader override");
+        Require((PopupIconStyle)button.Tag == PopupIconStyle.Classic && (PopupFaderStyle)fader.Tag == PopupFaderStyle.Slim, "GTA custom style");
+        Require(border.CornerRadius.TopLeft == 0, "GTA custom corners");
+        Save("GtaVI-custom");
+        var track = (Border)fader.Template.FindName("TrackWrap", fader);
+        Require(track.Width == 8, "Slim track width");
+        options.PopupFaderStyle = PopupFaderStyle.Modern; Layout(root);
+        Require(track.Width == 12, "Modern track width");
+        options.PopupFaderStyle = PopupFaderStyle.Classic; Layout(root);
+        Require(track.Width == 20, "Classic track width");
+        PopupAppearance.SelectTheme(options, PopupTheme.Original); Layout(root);
+        Require(border.Background is SolidColorBrush, "gradient discarded when leaving GTA theme");
+        Require(ReadColor(border.Background) == Color.FromRgb(44,61,77), "original surface unchanged");
+        Require(options.PopupBackgroundColor == OsdOptions.ThemeColor, "theme resets overrides");
+        options.PopupBackgroundColor = "#EEEEEE"; Layout(root);
+        Require(ReadColor(border.Background) == Color.FromRgb(238,238,238), "normal theme background override");
+        Require(ReadColor(strip.StripLabel.Foreground) == Color.FromRgb(17,17,17), "automatic contrast for custom light background");
+        Require(fader.Value == -12, "style and theme changes must not change gain");
+        Console.WriteLine("V2: curated gradient, free outline/fader overrides, style geometry, actual WPF preview PNGs.");
     }
 
     // Exercise the actual BandWindow queue and independent DispatcherTimer on the

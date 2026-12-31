@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.ComponentModel;
@@ -26,6 +26,36 @@ public class OsdOptions : OsdOptionsBase
     public const string ThemeColor = "Theme";
     private string m_popupOutlineColor = ThemeColor;
     private string m_popupFaderColor = ThemeColor;
+    private string m_popupBackgroundColor = ThemeColor;
+    private PopupFaderStyle m_popupFaderStyle;
+    private PopupIconStyle m_popupIconStyle;
+    private string m_popupPresets = "";
+
+    [Description("Popup background color: Theme or #RRGGBB; curated themes always use their own background")]
+    public string PopupBackgroundColor
+    {
+        get => m_popupBackgroundColor;
+        set { var valid = NormalizeColor(value); HandlePropertyChange(ref m_popupBackgroundColor, ref valid, (EventHandler<string>)null); }
+    }
+
+    public PopupFaderStyle PopupFaderStyle
+    {
+        get => m_popupFaderStyle;
+        set { var valid = Enum.IsDefined(value) ? value : PopupFaderStyle.Classic; HandlePropertyChange(ref m_popupFaderStyle, ref valid, (EventHandler<PopupFaderStyle>)null); }
+    }
+
+    public PopupIconStyle PopupIconStyle
+    {
+        get => m_popupIconStyle;
+        set { var valid = Enum.IsDefined(value) ? value : PopupIconStyle.Classic; HandlePropertyChange(ref m_popupIconStyle, ref valid, (EventHandler<PopupIconStyle>)null); }
+    }
+
+    [Description("Versioned saved appearance presets; managed by the My Presets UI")]
+    public string PopupPresets
+    {
+        get => m_popupPresets;
+        set { var valid = PopupPresetCodec.Normalize(value); HandlePropertyChange(ref m_popupPresets, ref valid, (EventHandler<string>)null); }
+    }
 
     [Description("Popup outline color: Theme or #RRGGBB")]
     public string PopupOutlineColor
@@ -41,7 +71,7 @@ public class OsdOptions : OsdOptionsBase
         set { var valid = NormalizeColor(value); HandlePropertyChange(ref m_popupFaderColor, ref valid, (EventHandler<string>)null); }
     }
 
-    private static string NormalizeColor(string value)
+    internal static string NormalizeColor(string value)
     {
         value = value?.Trim();
         if (value is null || value.Length != 7 || value[0] != '#') return ThemeColor;
@@ -201,6 +231,12 @@ public class OsdOptions : OsdOptionsBase
         {
             case nameof(PopupTheme):
                 PopupTheme = Enum.TryParse<PopupTheme>(fromVal, true, out var theme) ? theme : PopupTheme.Original;
+                return true;
+            case nameof(PopupFaderStyle):
+                PopupFaderStyle = Enum.TryParse<PopupFaderStyle>(fromVal, true, out var faderStyle) ? faderStyle : PopupFaderStyle.Classic;
+                return true;
+            case nameof(PopupIconStyle):
+                PopupIconStyle = Enum.TryParse<PopupIconStyle>(fromVal, true, out var iconStyle) ? iconStyle : PopupIconStyle.Classic;
                 return true;
             case nameof(PopupCorners):
                 PopupCorners = Enum.TryParse<PopupCorners>(fromVal, true, out var corners) ? corners : PopupCorners.Original;

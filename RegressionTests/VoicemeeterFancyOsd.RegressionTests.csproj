@@ -31,6 +31,8 @@
     <Compile Include="..\VoicemeeterOsdProgram\Options\OptionsBase.cs" Link="Product\OptionsBase.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Options\OsdOptionsBase.cs" Link="Product\OsdOptionsBase.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Options\OsdOptions.cs" Link="Product\OsdOptions.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\Options\PopupPreset.cs" Link="Product\PopupPreset.cs" />
+    <Compile Include="..\VoicemeeterOsdProgram\Options\PopupAppearance.cs" Link="Product\PopupAppearance.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\Types\Enums.cs" Link="Product\Enums.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\UiControls\Converters\UintToStringConverter.cs" Link="Product\UintToStringConverter.cs" />
     <Compile Include="..\VoicemeeterOsdProgram\UiControls\Helpers\WindowPersistence.cs" Link="Product\WindowPersistence.cs" />

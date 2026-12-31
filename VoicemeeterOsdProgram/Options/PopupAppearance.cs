@@ -1,5 +1,8 @@
+using System;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.IO;
 using VoicemeeterOsdProgram.Types;
 
 namespace VoicemeeterOsdProgram.Options;
@@ -8,80 +11,160 @@ namespace VoicemeeterOsdProgram.Options;
 // BandWindow uses its own HwndSource; application-level resource updates do not reliably repaint it.
 public static class PopupAppearance
 {
-    public static void Bind(ResourceDictionary resources, OsdOptions options)
+    private sealed record Palette(string Surface, string Outline, string Fader, string Hot,
+        string ValueBg, string ValueText, string Label, string Inactive, string Separator,
+        string Cyan, string Orange, string Blue);
+
+    private static Palette GetPalette(PopupTheme theme) => theme switch
     {
-        Apply(resources, options);
-        options.PropertyChanged += (_, e) =>
+        PopupTheme.Black => new("#000000", "#FFFFFF", "#9ED8F4", "#F8634D", "#202933", "#F5FAFF", "#DDEBF5", "#8BACC0", "#40596B", "#68E6F8", "#E8B15F", "#81ACFF"),
+        PopupTheme.White => new("#FFFFFF", "#296D72", "#296D72", "#B34131", "#184C54", "#FFFFFF", "#184C54", "#42666A", "#B4B5A7", "#176C75", "#825313", "#28559A"),
+        PopupTheme.GtaVI => new("#181327", "#F19B53", "#A99AF8", "#F56A72", "#29223F", "#F4ECFF", "#F4ECFF", "#9B87BA", "#413659", "#66DDE4", "#F7BA65", "#AB9CFA"),
+        _ => new("#2C3D4D", "#70C399", "#70C399", "#F8634D", "#5F7889", "#FFFFFF", "#789CB9", "#5F7889", "#526574", "#68E6F8", "#E8B15F", "#296FFD")
+    };
+
+    // Explicit theme selection is different from reading a saved theme or applying a saved preset.
+    // Keep the user's scale, opacity, border thickness and unrelated runtime settings.
+    public static void SelectTheme(OsdOptions options, PopupTheme theme)
+    {
+        options.PopupTheme = theme;
+        options.PopupBackgroundColor = options.PopupOutlineColor = options.PopupFaderColor = OsdOptions.ThemeColor;
+        (options.PopupCorners, options.PopupFaderStyle, options.PopupIconStyle) = theme switch
         {
-            if (e.PropertyName is nameof(OsdOptions.PopupTheme) or nameof(OsdOptions.PopupCorners) or
-                nameof(OsdOptions.PopupOutlineColor) or nameof(OsdOptions.PopupFaderColor))
-                Apply(resources, options);
-            else if (e.PropertyName == nameof(OsdOptions.BackgroundOpacity))
-                ApplySurfaceOpacity(resources, options);
+            PopupTheme.White => (PopupCorners.Square, PopupFaderStyle.Slim, PopupIconStyle.Pill),
+            PopupTheme.Black => (PopupCorners.Original, PopupFaderStyle.Modern, PopupIconStyle.Pill),
+            PopupTheme.GtaVI => (PopupCorners.Rounded, PopupFaderStyle.Modern, PopupIconStyle.Filled),
+            _ => (PopupCorners.Original, PopupFaderStyle.Classic, PopupIconStyle.Classic)
         };
     }
 
-    private static string ThemeFaderColor(PopupTheme theme) => theme switch
-    {
-        PopupTheme.Black => "#9ED8F4",
-        PopupTheme.White => "#296D72",
-        _ => "#70C399"
-    };
+    public static bool HasCuratedBackground(PopupTheme theme) => theme == PopupTheme.GtaVI;
+    public static string DefaultBackgroundColor(PopupTheme theme) => GetPalette(theme).Surface;
+    public static string DefaultOutlineColor(PopupTheme theme) => GetPalette(theme).Outline;
+    public static string DefaultFaderColor(PopupTheme theme) => GetPalette(theme).Fader;
 
-    public static string DefaultOutlineColor(PopupTheme theme) => theme == PopupTheme.Black ? "#FFFFFF" : ThemeFaderColor(theme);
-    public static string DefaultFaderColor(PopupTheme theme) => ThemeFaderColor(theme);
-
+    public static string EffectiveBackgroundColor(OsdOptions options) =>
+        !HasCuratedBackground(options.PopupTheme) && options.PopupBackgroundColor != OsdOptions.ThemeColor
+            ? options.PopupBackgroundColor : DefaultBackgroundColor(options.PopupTheme);
     public static string EffectiveOutlineColor(OsdOptions options) => options.PopupOutlineColor != OsdOptions.ThemeColor
         ? options.PopupOutlineColor : DefaultOutlineColor(options.PopupTheme);
-
     public static string EffectiveFaderColor(OsdOptions options) => options.PopupFaderColor != OsdOptions.ThemeColor
         ? options.PopupFaderColor : DefaultFaderColor(options.PopupTheme);
 
     private static Color ColorOf(string hex) => (Color)ColorConverter.ConvertFromString(hex);
     private static SolidColorBrush BrushOf(string hex) => new(ColorOf(hex));
 
-    private static void ApplySurfaceOpacity(ResourceDictionary resources, OsdOptions options)
+    // Optional local-only artwork, never distributed in the public package. Load once per process.
+    private static readonly Lazy<BitmapSource> LocalNeonArt = new(() =>
     {
-        resources["OsdSurfaceBrush"] = new SolidColorBrush((Color)resources["OsdSurfaceColor"]) { Opacity = options.BackgroundOpacity };
+        try
+        {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "popup-neon-background.png");
+            if (!File.Exists(path) || new FileInfo(path).Length > 8 * 1024 * 1024) return null;
+            using var stream = File.OpenRead(path);
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var bitmap = decoder.Frames[0];
+            if (bitmap.PixelWidth > 4096 || bitmap.PixelHeight > 4096) return null;
+            bitmap.Freeze();
+            return bitmap;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or FormatException or System.Runtime.InteropServices.COMException)
+        { return null; }
+    });
+
+    public static Brush CreateSurfaceBrush(OsdOptions options, double opacity)
+    {
+        Brush brush = HasCuratedBackground(options.PopupTheme)
+            ? new LinearGradientBrush(new GradientStopCollection
+                {
+                    new(ColorOf("#181327"), 0), new(ColorOf("#28203E"), 0.55), new(ColorOf("#321F31"), 1)
+                }, new Point(0, 0), new Point(1, 1))
+            : BrushOf(EffectiveBackgroundColor(options));
+        if (HasCuratedBackground(options.PopupTheme) && LocalNeonArt.Value is { } art)
+        {
+            var bounds = new RectangleGeometry(new Rect(0, 0, 1, 1));
+            var image = new ImageBrush(art) { Stretch = Stretch.UniformToFill, Opacity = 0.30 };
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing(brush, null, bounds));
+            group.Children.Add(new GeometryDrawing(image, null, bounds));
+            brush = new DrawingBrush(group) { Stretch = Stretch.UniformToFill };
+        }
+        brush.Opacity = opacity;
+        return brush;
+    }
+
+    public static void Bind(ResourceDictionary resources, OsdOptions options)
+    {
+        Apply(resources, options);
+        options.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(OsdOptions.PopupTheme) or nameof(OsdOptions.PopupCorners) or
+                nameof(OsdOptions.PopupOutlineColor) or nameof(OsdOptions.PopupFaderColor) or
+                nameof(OsdOptions.PopupBackgroundColor) or nameof(OsdOptions.PopupFaderStyle) or nameof(OsdOptions.PopupIconStyle))
+                Apply(resources, options);
+            else if (e.PropertyName == nameof(OsdOptions.BackgroundOpacity))
+                resources["OsdSurfaceBrush"] = CreateSurfaceBrush(options, options.BackgroundOpacity);
+        };
+    }
+
+    private static bool IsLight(string hex)
+    {
+        var c = ColorOf(hex);
+        static double Linear(byte v) { double s = v / 255.0; return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B) > 0.179;
     }
 
     public static void Apply(ResourceDictionary resources, OsdOptions options)
     {
         Application.Current?.Dispatcher.VerifyAccess();
-        var (surface, hot, valueBg, valueText, label, inactive, separator, cyan, orange, blue) = options.PopupTheme switch
-        {
-            PopupTheme.Black => ("#000000", "#F8634D", "#202933", "#F5FAFF", "#DDEBF5", "#8BACC0", "#40596B", "#68E6F8", "#E8B15F", "#81ACFF"),
-            PopupTheme.White => ("#FFFFFF", "#B34131", "#184C54", "#FFFFFF", "#184C54", "#42666A", "#B4B5A7", "#176C75", "#825313", "#28559A"),
-            _ => ("#2C3D4D", "#F8634D", "#5F7889", "#FFFFFF", "#789CB9", "#5F7889", "#526574", "#68E6F8", "#E8B15F", "#296FFD")
-        };
+        var palette = GetPalette(options.PopupTheme);
+        string surface = EffectiveBackgroundColor(options);
+        bool customSurface = !HasCuratedBackground(options.PopupTheme) && surface != palette.Surface;
+        bool light = IsLight(surface);
+        // Keep legacy palettes pixel-identical. An explicitly chosen background needs automatic text contrast.
+        if (customSurface)
+            palette = palette with {
+                Label = light ? "#111111" : "#FFFFFF", Inactive = light ? "#222222" : "#F2F2F2",
+                Separator = light ? "#737373" : "#909090", Hot = light ? "#9A291D" : "#FF9A90",
+                Cyan = light ? "#07535B" : "#95E7F0", Orange = light ? "#70420A" : "#FFD49B",
+                Blue = light ? "#183E86" : "#BAD2FF"
+            };
         bool square = options.PopupCorners == PopupCorners.Square;
         bool rounded = options.PopupCorners == PopupCorners.Rounded;
-        string normal = ThemeFaderColor(options.PopupTheme);
+        double trackWidth = options.PopupFaderStyle switch { PopupFaderStyle.Modern => 12, PopupFaderStyle.Slim => 8, _ => 20 };
         string faderColor = EffectiveFaderColor(options);
         resources["OsdOutlineBrush"] = BrushOf(EffectiveOutlineColor(options));
         resources["OsdSurfaceColor"] = ColorOf(surface);
-        ApplySurfaceOpacity(resources, options);
+        resources["OsdSurfaceBrush"] = CreateSurfaceBrush(options, options.BackgroundOpacity);
         resources["OsdPopupRadius"] = new CornerRadius(square ? 0 : rounded ? 16 : 8);
         resources["OsdPopupPadding"] = new Thickness(rounded ? 4 : 0);
+        resources["OsdFaderStyle"] = options.PopupFaderStyle;
+        resources["OsdIconStyle"] = options.PopupIconStyle;
+        resources["OsdFaderTrackWidth"] = trackWidth;
+        resources["OsdFaderTrackRadius"] = new CornerRadius(trackWidth / 2);
+        resources["OsdFaderTrackHalfWidth"] = trackWidth / 2;
+        resources["OsdFaderTrackBrush"] = options.PopupFaderStyle == PopupFaderStyle.Classic
+            ? Brushes.Transparent : BrushOf(light ? "#D5DEE7" : "#454454");
+        resources["OsdIconRadius"] = new CornerRadius(options.PopupIconStyle == PopupIconStyle.Classic ? 6 : 11);
         // Existing OSD control/label color resources are shadowed only within this popup.
         void SetColor(string name, string hex)
         {
             resources[name + "Color"] = ColorOf(hex);
             resources[name + "Brush"] = BrushOf(hex);
         }
-        SetColor("VmActiveElementMain", normal);
-        SetColor("VmActiveElementRed", hot);
-        SetColor("VmActiveElementCyan", cyan);
-        SetColor("VmActiveElementOrange", orange);
-        SetColor("VmActiveElementBlue", blue);
-        SetColor("VmDarkLighterText", label);
-        SetColor("VmDarkElement", inactive);
-        SetColor("VmSep", separator);
+        SetColor("VmActiveElementMain", palette.Fader);
+        SetColor("VmActiveElementRed", palette.Hot);
+        SetColor("VmActiveElementCyan", palette.Cyan);
+        SetColor("VmActiveElementOrange", palette.Orange);
+        SetColor("VmActiveElementBlue", palette.Blue);
+        SetColor("VmDarkLighterText", palette.Label);
+        SetColor("VmDarkElement", palette.Inactive);
+        SetColor("VmSep", palette.Separator);
         resources["FaderNormalColor"] = ColorOf(faderColor);
-        resources["FaderHotColor"] = ColorOf(hot);
+        resources["FaderHotColor"] = ColorOf(palette.Hot);
         resources["FaderNormalBrush"] = BrushOf(faderColor);
-        resources["FaderHotBrush"] = BrushOf(hot);
-        resources["FaderValueBackground"] = BrushOf(valueBg);
-        resources["FaderValueForeground"] = BrushOf(valueText);
+        resources["FaderHotBrush"] = BrushOf(palette.Hot);
+        resources["FaderValueBackground"] = BrushOf(palette.ValueBg);
+        resources["FaderValueForeground"] = BrushOf(palette.ValueText);
     }
 }

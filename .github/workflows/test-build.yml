@@ -5,6 +5,7 @@ on:
     branches:
       - 'master'
       - 'fix/**'
+      - 'feature/appearance-v2'
       - 'test/**'
   pull_request:
     branches:
@@ -70,7 +71,16 @@ jobs:
       - name: Verify WPF appearance and presenter recovery without starting the app
         shell: pwsh
         timeout-minutes: 3
+        env:
+          FANCYOSD_PREVIEW_DIR: ${{ runner.temp }}/appearance-v2-preview
         run: ./scripts/test-appearance.ps1
+
+      - name: Upload WPF preview images
+        uses: actions/upload-artifact@v4
+        with:
+          name: appearance-v2-preview
+          path: ${{ runner.temp }}/appearance-v2-preview/*.png
+          if-no-files-found: error
 
       - name: Build x64 Release
         shell: pwsh
