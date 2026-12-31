@@ -197,13 +197,16 @@ internal static class AppearanceSmoke
 
     private static void CheckStartupDisplayRecovery()
     {
-        var band = new TopmostApp.Interop.BandWindow { Visibility = Visibility.Visible };
+        var band = new TopmostApp.Interop.BandWindow();
         var type = typeof(TopmostApp.Interop.BandWindow);
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         var starting = type.GetField("nativeStartupInProgress", flags);
         var pending = type.GetField("restoreAfterDisplayChange", flags);
         var queued = type.GetField("displayRestoreQueued", flags);
         starting.SetValue(band, true);
+        // Visibility metadata calls Show(); the startup guard must suppress actual HWND creation.
+        band.Visibility = Visibility.Visible;
+        Require(band.Handle == IntPtr.Zero, "synthetic startup must not create an HWND");
         band.InvalidateRenderSource("WM_DISPLAYCHANGE");
         Require((bool)pending.GetValue(band), "display change during native startup must request a restore");
         Require(!(bool)queued.GetValue(band), "restore must wait until startup returns");
