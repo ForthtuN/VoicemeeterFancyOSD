@@ -212,6 +212,7 @@ internal static class AppearanceSmoke
     {
         const int markWidth = 100, markHeight = 72;
         var pixels = new byte[markWidth * markHeight * 4];
+        int minX = markWidth, minY = markHeight, maxX = -1, maxY = -1;
         for (int y = 0; y < markHeight; y++)
         for (int x = 0; x < markWidth; x++)
         {
@@ -221,6 +222,8 @@ internal static class AppearanceSmoke
                                     Math.Abs(x - (90 - center)) > 6)) continue;
             int i = (y * markWidth + x) * 4;
             pixels[i] = 218; pixels[i + 1] = 244; pixels[i + 2] = 255; pixels[i + 3] = 255;
+            minX = Math.Min(minX, x); minY = Math.Min(minY, y);
+            maxX = Math.Max(maxX, x); maxY = Math.Max(maxY, y);
         }
         var artwork = BitmapSource.Create(markWidth, markHeight, 96, 96, PixelFormats.Bgra32, null, pixels, markWidth * 4);
         var options = new OsdOptions();
@@ -231,8 +234,15 @@ internal static class AppearanceSmoke
             var art = (ImageDrawing)group.Children[1];
             Require(full.Viewbox == new Rect(size), "full gradient viewport");
             Require(Math.Abs(art.Rect.Width / art.Rect.Height - (double)markWidth / markHeight) < 1e-6, "logo aspect ratio preserved");
-            Require(art.Rect.Left >= size.Width * 0.089 && art.Rect.Top >= size.Height * 0.089 &&
-                art.Rect.Right <= size.Width * 0.911 && art.Rect.Bottom <= size.Height * 0.911, "logo completely inside padded viewport");
+            Require(Math.Abs(Math.Max(art.Rect.Width / size.Width, art.Rect.Height / size.Height) - 1.05) < 1e-6,
+                "approved 105% bitmap fit");
+            // The bitmap may extend slightly beyond the viewport, but all visible test artwork must fit.
+            double left = art.Rect.Left + art.Rect.Width * minX / markWidth;
+            double right = art.Rect.Left + art.Rect.Width * (maxX + 1) / markWidth;
+            double top = art.Rect.Top + art.Rect.Height * minY / markHeight;
+            double bottom = art.Rect.Top + art.Rect.Height * (maxY + 1) / markHeight;
+            Require(left >= 0 && right <= size.Width && top >= 0 && bottom <= size.Height,
+                "visible transparent-padded logo completely inside viewport");
             Require(Math.Abs(art.Rect.X + art.Rect.Width / 2 - size.Width / 2) < 1e-6 &&
                 Math.Abs(art.Rect.Y + art.Rect.Height / 2 - size.Height / 2) < 1e-6, "logo centered");
         }
@@ -296,7 +306,7 @@ internal static class AppearanceSmoke
         Require(ReadColor(strip.StripLabel.Foreground) == (Color)ColorConverter.ConvertFromString("#F4ECFF"), "label legibility");
         Require(((SolidColorBrush)popup.Resources["OsdLabelBackdrop"]).Color.A > 200, "localized label backplate");
         Require(((SolidColorBrush)popup.Resources["OsdFaderBackdrop"]).Color.A > 200, "localized track backplate");
-        Console.WriteLine("GTA artwork: full bleed, proportional centered mark at 71×192 and wide sizes, live resize, opacity applied once.");
+        Console.WriteLine("GTA artwork: 105% fit, visible mark inside full-bleed 71×192 and wide viewports, live resize, opacity applied once.");
     }
 
     // Exercise the actual BandWindow queue and independent DispatcherTimer on the

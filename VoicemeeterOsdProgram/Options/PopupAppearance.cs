@@ -95,7 +95,8 @@ public static class PopupAppearance
             if (size.IsEmpty || !double.IsFinite(size.Width) || !double.IsFinite(size.Height) ||
                 size.Width <= 0 || size.Height <= 0) size = new Size(1, 1);
             var bounds = new Rect(0, 0, size.Width, size.Height);
-            const double markFraction = 0.82;
+            // The private mark has transparent padding, so 105% bitmap fit leaves the visible V inside the viewport.
+            const double markFraction = 1.05;
             double fit = Math.Min(size.Width * markFraction / artwork.PixelWidth,
                                   size.Height * markFraction / artwork.PixelHeight);
             double width = artwork.PixelWidth * fit;
