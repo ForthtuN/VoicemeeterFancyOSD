@@ -70,7 +70,8 @@ struct Renderer {
             ClearRegion(hwnd);
             return;
         }
-        HRGN clip=CreateRoundRectRgn(0,0,width,height,2*radius,2*radius);
+        // GDI excludes the lower/right coordinates from the rounded region bounds.
+        HRGN clip=CreateRoundRectRgn(0,0,width+1,height+1,2*radius,2*radius);
         if(clip && SetWindowRgn(hwnd,clip,IsWindowVisible(hwnd))) {
             // On success the system owns clip; do not delete it.
             regionActive=true;
