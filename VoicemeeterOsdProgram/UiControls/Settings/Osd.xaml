@@ -134,5 +134,51 @@
                     VertAlignmentVal="{Binding DataContext.VerticalAlignment, ElementName=OsdOptControl, Mode=TwoWay}"/>
             </StackPanel>
         </StackPanel>
+        <Separator Margin="4,12,4,8"/>
+        <TextBlock Text="Volume popup appearance" FontWeight="Bold" Margin="4,0,4,8"/>
+        <Grid Margin="4,0,4,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,8,0">
+                <TextBlock Text="Theme" Margin="0,0,0,4"/>
+                <ComboBox x:Name="PopupThemeSelect" SelectedItem="{Binding PopupTheme, Mode=TwoWay}" AutomationProperties.Name="Popup theme"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                <TextBlock Text="Corners" Margin="0,0,0,4"/>
+                <ComboBox x:Name="PopupCornersSelect" SelectedItem="{Binding PopupCorners, Mode=TwoWay}" AutomationProperties.Name="Popup corners"/>
+            </StackPanel>
+        </Grid>
+        <Grid Margin="4,4,4,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,8,0">
+                <TextBlock Text="Outline color" Margin="0,0,0,4"/>
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="Reset" Margin="4,0,0,0" Click="OnResetOutline" AutomationProperties.Name="Reset outline color" ToolTip="Use the theme’s outline color"/>
+                    <Button Click="OnPickOutline" AutomationProperties.Name="Choose outline color" ToolTip="Choose the popup outline color">
+                        <StackPanel Orientation="Horizontal">
+                            <Border x:Name="OutlineColorSwatch" Width="16" Height="16" Margin="0,0,6,0" BorderThickness="1" BorderBrush="{DynamicResource VmLightTextBrush}"/>
+                            <TextBlock x:Name="OutlineColorText" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </DockPanel>
+            </StackPanel>
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="Fader color" Margin="0,0,0,4"/>
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="Reset" Margin="4,0,0,0" Click="OnResetFader" AutomationProperties.Name="Reset fader color" ToolTip="Use the theme’s fader color"/>
+                    <Button Click="OnPickFader" AutomationProperties.Name="Choose fader color" ToolTip="Choose the fader color at or below 0 dB; red above 0 dB is retained">
+                        <StackPanel Orientation="Horizontal">
+                            <Border x:Name="FaderColorSwatch" Width="16" Height="16" Margin="0,0,6,0" BorderThickness="1" BorderBrush="{DynamicResource VmLightTextBrush}"/>
+                            <TextBlock x:Name="FaderColorText" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </DockPanel>
+            </StackPanel>
+        </Grid>
+        <TextBlock Text="Use Scale above to resize the popup." Margin="4,4,4,0"/>
+        <Button Content="Preview popup" HorizontalAlignment="Left" Margin="4,6,4,4" Click="OnPreviewPopup" ToolTip="Preview only; does not change Voicemeeter volume"/>
     </StackPanel>
 </UserControl>

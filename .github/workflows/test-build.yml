@@ -67,6 +67,11 @@ jobs:
         shell: pwsh
         run: dotnet test RegressionTests/VoicemeeterFancyOsd.RegressionTests.csproj -c Release --nologo
 
+      - name: Verify the WPF popup themes and color picker without starting the app
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./scripts/test-appearance.ps1
+
       - name: Build x64 Release
         shell: pwsh
         run: msbuild VoicemeeterFancyOsd.sln /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /m

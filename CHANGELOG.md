@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.2.5 — Enhanced preview
+
+### Added
+
+- Three whole-popup themes (Original, Black and White), independent outer-corner selection and a safe preview.
+- Independently configurable outline and normal fader colors, with per-color theme reset.
+- A dark WPF color picker with palette, HEX/RGB input, current/selected swatches, and Apply/Cancel.
+- Opt-in experimental x64 HDR-friendly opaque HWND presenter for passive OSD.
+
+### Improved
+
+- Hardened startup ownership and shutdown, display re-entrancy, update cancellation, pipe deadlines, file handle handling and release packaging.
+- Original appearance and previous INI values are preserved when new appearance settings are not selected.
+- Added appearance regression coverage and an isolated WPF UI smoke check.
+
+### Compatibility
+
+- Existing executable names, repository update endpoint and archive layout are unchanged.
+- True translucent rounded outer corners and opacity fades are unavailable when the experimental opaque presenter is selected.
+- RTX HDR and fullscreen behavior remain dependent on the actual game, GPU, driver and Windows environment. This is a development preview.
+
+
 ## 1.2.2.4
 
 ### Improved

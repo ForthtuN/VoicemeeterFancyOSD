@@ -24,7 +24,7 @@
             </Image>
             <StackPanel Grid.Column="1" Margin="8,0,0,0" help:PanelMarginSetter.Margin="4">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock FontWeight="Bold" Text="VoicemeeterFancyOSD " Padding="0" HorizontalAlignment="Left"/>
+                    <TextBlock FontWeight="Bold" Text="FancyOSD Enhanced " Padding="0" HorizontalAlignment="Left"/>
                     <TextBlock Text="{Binding Version}" Padding="0" HorizontalAlignment="Left"/>
                 </StackPanel>
                 <TextBlock>
@@ -50,6 +50,7 @@
                 </TextBlock>
             </StackPanel>
         </Grid>
+        <TextBlock Text="Maintained fork of A-tG's original Voicemeeter Fancy OSD (MIT)." Margin="0,8,0,4" TextWrapping="Wrap"/>
         <Label FontWeight="Bold" Content="Uses:"/>
         <StackPanel Margin="22,0,0,0">
             <TextBlock>

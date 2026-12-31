@@ -1,67 +1,120 @@
-# Voicemeeter Fancy OSD
+<div align="center">
 
-![Voicemeeter Fancy OSD](https://i.imgur.com/hleMUFv.gif)
+<img src="docs/images/fancyosd-enhanced-hero.png" alt="FancyOSD Enhanced: Original, Black and White themes, shown using the real application popup" width="100%" />
 
-Voicemeeter Fancy OSD is a small on-screen display for Voicemeeter. It shows gain, routing and mute changes without needing to keep the main Voicemeeter window open, and it can stay visible over many fullscreen and borderless applications.
+# FancyOSD Enhanced
 
-This repository is a maintained fork of the original [A-tG/VoicemeeterFancyOSD](https://github.com/A-tG/VoicemeeterFancyOSD) project.
+### Your volume overlay. Your style.
 
-## Download
+See Voicemeeter gain, mute and routing changes without leaving your game or opening its mixer. A maintained, open-source enhancement of the original **Voicemeeter Fancy OSD** by A-tG.
 
-Download the latest build from this fork's [Releases](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases) page.
+<p>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-426A88?style=for-the-badge" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/.NET-10%20Desktop-5C4D91?style=for-the-badge" alt=".NET 10 Desktop Runtime" />
+  <img src="https://img.shields.io/badge/OSD-Customizable-70C399?style=for-the-badge&logoColor=white" alt="Customizable OSD" />
+  <img src="https://img.shields.io/badge/License-MIT-334653?style=for-the-badge" alt="MIT License" />
+</p>
 
-The program is portable. Choose the Windows x64 or x86 archive that matches your runtime, and extract the contained `VoicemeeterFancyOSD` folder. Run `VoicemeeterFancyOsd.exe` for the normal OSD. If it cannot appear above a fullscreen application, exit it and try `VoicemeeterFancyOsdHost.exe` instead. Do not run both at once.
+[**Download Enhanced**](#get-started) · [**Explore themes**](#make-the-overlay-yours) · [**HDR and fullscreen**](#hdr-and-fullscreen) · [**Report an issue**](https://github.com/ForthtuN/VoicemeeterFancyOSD/issues)
 
-Windows 10 or newer is recommended. The current build uses .NET 10 Desktop Runtime. Install the runtime for the same architecture as the archive if it is missing. For x64 Windows, for example:
+</div>
 
-`winget install Microsoft.DotNet.DesktopRuntime.10`
+---
 
-## What's improved in this fork
+## Keep your mixer out of the way
 
-- Fixed an intermittent issue where the OSD could stop appearing even though the app was still running.
-- Smoother gain movement and better visual feedback while changing volume continuously.
-- Improved fade and control animations.
-- Fixed the Very Fast polling option so it actually runs at 140 Hz.
-- Reduced unnecessary work while using high polling rates.
-- Improved configuration reloads, shutdown handling and general runtime reliability.
-- Safer application updates with better rollback behavior.
-- Improved fullscreen overlay cleanup so the render window is not left behind after the OSD hides.
-- Recover the normal overlay render surface after display changes and recover from persistent Voicemeeter API errors and NVIDIA TDR events.
-- Avoid temporary DPI query windows and keep saved settings safe if their configuration cannot be read.
-- Less timer and log activity while the OSD is paused.
+Adjust volume while gaming, streaming or working. FancyOSD reacts to changes made in Voicemeeter, including changes triggered by Macro Buttons, and shows the controls that changed.
 
-See [CHANGELOG.md](CHANGELOG.md) for release history.
+- **Gain, mute and routing feedback** in a compact on-screen display.
+- **Smooth movement and visual feedback** while adjusting volume.
+- **Three built-in themes** with independent outline, fader and corner choices.
+- **A local preview** of your appearance, without changing your actual mixer volume.
+- **Portable Windows builds**; no installer required.
 
-## Known limitations
+## Make the overlay yours
 
-- Fullscreen overlay support depends on Windows and the application being used. If Xbox Game Bar or the normal Windows volume overlay cannot appear above an application, this OSD may not be able to either.
-- Some OpenGL applications may not show the OSD correctly.
-- In 1.2.2.4 the normal executable preserved RTX HDR while changing volume on a tested Windows/NVIDIA configuration. Other games, drivers and fullscreen modes (including the separate fullscreen host) can behave differently; try the normal executable first if RTX HDR is important.
+Choose Original, Black or White. Each theme styles the entire popup, including its surface, fader, text and buttons.
 
-## Usage
+<img src="docs/images/popup-theme-matrix.png" alt="Nine real FancyOSD popups comparing Original, Black and White with original, square and rounded outer corners" width="100%" />
 
-Once running, Fancy OSD reacts to Voicemeeter changes automatically. For example, changing gain through Voicemeeter Macro Buttons will show the updated value in the OSD.
+**The choice is yours.** Keep the classic look, select a square black overlay or use soft corners on white. Corner shape is independent of the selected theme. Use the existing Scale, Background opacity and Border thickness controls to fit the overlay to your screen.
 
-The tray icon gives access to settings and pause controls.
+### Fine-tune the colors
 
-## Troubleshooting
+<div align="center">
+<img src="docs/images/dark-color-picker.png" alt="The dark FancyOSD color picker with current and selected swatches, hexadecimal input, palette, RGB sliders and Apply/Cancel buttons" width="372" />
+</div>
 
-`VoicemeeterFancyOsdHost.exe`, `hostfxr.dll` and `DXGI.dll` are the optional fullscreen host files. The normal executable may work when the fullscreen host does not, but fullscreen overlay support can be reduced. Both launchers are included in each Windows release. HDR diagnostic experiments are separate from the stable packages.
+Choose the popup outline and normal fader accent **independently**. The built-in picker offers 16 preset colors, editable HEX values and RGB controls, with a live swatch. Reset either color to its theme default at any time.
 
-Avoid running the program from `Program Files`, since Windows permissions can interfere with configuration files and self-updates.
+The Black theme starts with a white outline and blue fader. Original retains the classic palette and geometry. Red remains the indicator for values above 0 dB.
 
-## Building
+Open **Settings & Info → Options → OSD → Volume popup appearance** and use **Preview popup** to inspect your choices without changing your audio. The screenshots above are rendered from the actual WPF controls with sample strip names and values.
 
-The main application is a .NET 10 WPF project.
+---
 
-- Select x64 or x86 as the target platform.
-- Rebuild the solution.
-- Build output is written to the matching platform folder in the solution directory.
-- Use `VoicemeeterFancyOsdHost.exe` when testing fullscreen overlay support.
+## HDR and fullscreen
+
+FancyOSD uses a normal WPF overlay and includes an optional fullscreen host. Begin with the normal executable.
+
+Enhanced also includes an **experimental HDR-friendly opaque presenter** for passive OSD on x64. It is an opt-in alternative; the normal overlay remains available. Enable it from the OSD options and restart the program if you want to test it.
+
+- The opaque presenter is intended to improve compatibility with HDR-sensitive presentation paths.
+- Its native surface is an opaque rectangle. True transparent outer corners and opacity fades are not available in that mode.
+- HDR and fullscreen behavior depends on your game, Windows, GPU, driver and presentation mode. RTX HDR compatibility is not guaranteed. The normal executable preserved RTX HDR on a previously tested configuration; neither the experimental presenter nor every game/driver combination is certified.
+- If the OSD cannot appear above a fullscreen app, try the optional fullscreen host after exiting the normal executable. Do not run both at once.
+
+## What else has improved
+
+This release builds on the previous fork's reliability, performance and fullscreen work.
+
+- More consistent display and DPI recovery, startup ownership and window cleanup.
+- Safer update handling and configuration saving, including cancellation and rollback edge cases.
+- Bounded recovery when the Voicemeeter API fails or a GPU recovery is detected.
+- Reduced work at high polling rates and while paused; the Very Fast option runs at 140 Hz.
+- Improved gain motion, fades and control animations.
+
+See the [changelog](CHANGELOG.md) for detailed release history.
+
+---
+
+## Get started
+
+**FancyOSD Enhanced 1.2.2.5** is available as a development preview. The previous stable release remains available and is not automatically replaced by this prerelease.
+
+| Platform | Download |
+| --- | --- |
+| Windows x64 (recommended; includes experimental HDR presenter) | [Download x64 ZIP](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/download/v1.2.2.5/VoicemeeterFancyOSD-1.2.2.5-win-x64.zip) |
+| Windows x86 | [Download x86 ZIP](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/download/v1.2.2.5/VoicemeeterFancyOSD-1.2.2.5-win-x86.zip) |
+
+[**Release notes and checksums →**](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/tag/v1.2.2.5) · [Previous stable release](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/latest)
+
+**Requirements:** Voicemeeter, a compatible Windows 10/11 system and the .NET 10 Desktop Runtime (matching the archive architecture).
+
+1. Install the [Microsoft .NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) if it is not already present.
+2. Extract the entire `VoicemeeterFancyOSD` folder somewhere writable, outside Program Files.
+3. Start Voicemeeter, then run `VoicemeeterFancyOsd.exe`. The app lives in the system tray.
+4. Adjust a gain or mute control to see the OSD, then open its settings from the tray to customize its appearance.
+
+If upgrading an existing portable copy, exit FancyOSD and keep a copy of the old folder or its `config` directory before replacing application files. The existing repo, executable names, INI format and updater-compatible archive layout are retained. The stable updater still checks this fork's latest stable release.
+
+### Troubleshooting
+
+If the overlay cannot appear above a fullscreen app, the environment may not permit it. Some OpenGL applications may not display it correctly. The optional `VoicemeeterFancyOsdHost.exe`, `hostfxr.dll` and `DXGI.dll` are included in both packages. Try the normal executable first; the optional host is not guaranteed to preserve HDR.
+
+If the experimental presenter causes trouble, turn it off and restart FancyOSD. It is only available on x64 and passive OSD, not interactivity.
+
+For a reproducible issue, please include the release version, Windows version, GPU/driver, render mode and steps to reproduce. Remove personal information from screenshots and logs before attaching anything.
+
+## Build and contribute
+
+The application is a .NET 10 WPF project. The repository's [Windows GitHub Actions workflow](.github/workflows/test-build.yml) builds x64 and x86 targets, checks the release archive layout, runs regression checks and exercises the native presenter on the hosted runner.
+
+The source is available under the [MIT license](LICENSE). Contributions and [bug reports](https://github.com/ForthtuN/VoicemeeterFancyOSD/issues) are welcome.
 
 ## Credits
 
-Original project by [A-tG](https://github.com/A-tG/VoicemeeterFancyOSD).
+**Original project:** [A-tG/VoicemeeterFancyOSD](https://github.com/A-tG/VoicemeeterFancyOSD), Copyright (c) 2021 A-tG. This is an independent maintained fork, not an official Voicemeeter/VB-Audio product.
 
 The project also uses:
 
@@ -69,4 +122,16 @@ The project also uses:
 - [A-tG/voicemeeter-remote-api-extended](https://github.com/A-tG/voicemeeter-remote-api-extended)
 - [WpfScreenHelper](https://github.com/micdenny/WpfScreenHelper)
 - [Hardcodet NotifyIcon for WPF](https://github.com/hardcodet/wpf-notifyicon)
-- code derived in part from [ModernFlyouts](https://github.com/ModernFlyouts-Community/ModernFlyouts)
+- Code derived in part from [ModernFlyouts](https://github.com/ModernFlyouts-Community/ModernFlyouts)
+
+[Support the original developer](https://taplink.cc/atgdev) if you find the project useful.
+
+---
+
+<div align="center">
+
+**See the change. Keep playing.**
+
+[Download FancyOSD Enhanced →](https://github.com/ForthtuN/VoicemeeterFancyOSD/releases/tag/v1.2.2.5)
+
+</div>

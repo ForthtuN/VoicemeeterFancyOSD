@@ -15,7 +15,7 @@ public class ClrChangeSlider : SliderExt
     }
 
     public static readonly DependencyProperty FirstBgProperty = DependencyProperty.Register(
-        nameof(FirstBg), typeof(Brush), typeof(ClrChangeSlider));
+        nameof(FirstBg), typeof(Brush), typeof(ClrChangeSlider), new PropertyMetadata(null, OnBackgroundBrushChanged));
     public Brush FirstBg
     {
         get => (Brush)GetValue(FirstBgProperty);
@@ -23,7 +23,7 @@ public class ClrChangeSlider : SliderExt
     }
 
     public static readonly DependencyProperty SecondBgProperty = DependencyProperty.Register(
-        nameof(SecondBg), typeof(Brush), typeof(ClrChangeSlider));
+        nameof(SecondBg), typeof(Brush), typeof(ClrChangeSlider), new PropertyMetadata(null, OnBackgroundBrushChanged));
     public Brush SecondBg
     {
         get => (Brush)GetValue(SecondBgProperty);
@@ -79,6 +79,14 @@ public class ClrChangeSlider : SliderExt
         }
     }
 
+    private static void OnBackgroundBrushChanged(DependencyObject sender, DependencyPropertyChangedEventArgs e)
+    {
+        var slider = (ClrChangeSlider)sender;
+        if (slider.IsLoaded && e.NewValue is Brush brush &&
+            (slider.IsChangeToSecondColor ? e.Property == SecondBgProperty : e.Property == FirstBgProperty))
+            slider.Background = brush;
+    }
+
     private void OnValueChange(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         UpdateColor();
@@ -106,5 +114,6 @@ public class ClrChangeSlider : SliderExt
         if (FirstFg is null) FirstFg = Foreground;
         if (SecondFg is null) SecondFg = Foreground;
         UpdateColor();
+        Background = IsChangeToSecondColor ? SecondBg : FirstBg;
     }
 }

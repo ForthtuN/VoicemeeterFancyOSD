@@ -1,0 +1,86 @@
+<UserControl x:Class="VoicemeeterOsdProgram.UiControls.Settings.PopupColorPickerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="372" UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <UserControl.Resources>
+        <Style TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="#D8E5ED"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style TargetType="{x:Type Button}" BasedOn="{StaticResource VmButtonStyle}">
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource VmTextBoxStyle}">
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Foreground" Value="#E9F3F8"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="{x:Type Slider}" BasedOn="{StaticResource VmSliderStyle}">
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="255"/>
+            <Setter Property="TickFrequency" Value="1"/>
+            <Setter Property="IsSnapToTickEnabled" Value="True"/>
+            <Setter Property="SmallChange" Value="1"/>
+            <Setter Property="LargeChange" Value="16"/>
+            <Setter Property="Height" Value="20"/>
+        </Style>
+    </UserControl.Resources>
+    <Border Background="#24343F" BorderBrush="#536E80" BorderThickness="1">
+        <StackPanel>
+            <Border Background="#1B2A34" Padding="16,11" MouseLeftButtonDown="OnHeaderDrag">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="×" Padding="7,0" FontSize="20" BorderThickness="0"
+                            Background="Transparent" AutomationProperties.Name="Close color picker" Click="OnCancel"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="TitleText" FontSize="16" FontWeight="SemiBold" Foreground="#E9F3F8"/>
+                        <TextBlock Text="Choose a color for the volume popup" Foreground="#A1B8C6" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <StackPanel Margin="16,14,16,14">
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,5,0">
+                        <TextBlock Text="Current" Margin="0,0,0,4" Foreground="#A1B8C6"/>
+                        <Border x:Name="CurrentSwatch" Height="48" BorderThickness="1" BorderBrush="#678195" CornerRadius="4"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="5,0,0,0">
+                        <TextBlock Text="Selected" Margin="0,0,0,4" Foreground="#A1B8C6"/>
+                        <Border x:Name="SelectedSwatch" Height="48" BorderThickness="1" BorderBrush="#678195" CornerRadius="4"/>
+                    </StackPanel>
+                </Grid>
+                <DockPanel Margin="0,0,0,10">
+                    <TextBlock DockPanel.Dock="Left" Text="HEX" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="ThemeIndicator" DockPanel.Dock="Right" Foreground="#9EC2B1" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                    <TextBox x:Name="HexInput" Height="34" AutomationProperties.Name="Hex color" TextChanged="OnHexChanged" MaxLength="16"/>
+                </DockPanel>
+                <TextBlock x:Name="ValidationText" Foreground="#FFA59A" Text="Use a six-digit HEX color." Visibility="Collapsed" Margin="0,0,0,8"/>
+                <TextBlock Text="Preset colors" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                <UniformGrid x:Name="Palette" Columns="8" Margin="-2,0,-2,10"/>
+                <TextBlock Text="Fine tune RGB" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                <Grid Margin="0,0,0,5">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/><ColumnDefinition Width="35"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                    <TextBlock Text="Red" Foreground="#F6A39B" VerticalAlignment="Center"/>
+                    <Slider x:Name="RedSlider" Grid.Column="1" AutomationProperties.Name="Red" ValueChanged="OnRgbChanged"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Value, ElementName=RedSlider, StringFormat=F0}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="1" Text="Green" Foreground="#92D4AB" VerticalAlignment="Center"/>
+                    <Slider x:Name="GreenSlider" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="Green" ValueChanged="OnRgbChanged"/>
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Value, ElementName=GreenSlider, StringFormat=F0}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="2" Text="Blue" Foreground="#9ECFFF" VerticalAlignment="Center"/>
+                    <Slider x:Name="BlueSlider" Grid.Row="2" Grid.Column="1" AutomationProperties.Name="Blue" ValueChanged="OnRgbChanged"/>
+                    <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding Value, ElementName=BlueSlider, StringFormat=F0}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+                <Separator Background="#4D6170" Margin="0,8,0,12"/>
+                <DockPanel LastChildFill="False">
+                    <Button DockPanel.Dock="Left" Content="Theme default" Click="OnThemeDefault" ToolTip="Restore the current theme's default color" AutomationProperties.Name="Use theme default color"/>
+                    <Button x:Name="ApplyButton" DockPanel.Dock="Right" Content="Apply" Click="OnApply" IsDefault="True" Background="#70C399" Foreground="#122D25" Margin="7,0,0,0" MinWidth="70"/>
+                    <Button DockPanel.Dock="Right" Content="Cancel" Click="OnCancel" MinWidth="65"/>
+                </DockPanel>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

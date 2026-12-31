@@ -1,0 +1,187 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using VoicemeeterOsdProgram.Options;
+using VoicemeeterOsdProgram.Types;
+using VoicemeeterOsdProgram.UiControls.OSD.Strip;
+using VoicemeeterOsdProgram.UiControls.Settings;
+
+// A separate test entry point, built only by the smoke-test script. Never starts
+// the production App, Voicemeeter API, tray icon, updater, or HDR presenter.
+internal static class AppearanceSmoke
+{
+    [STAThread]
+    private static void Main()
+    {
+        RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        var app = new Application();
+        foreach (var file in new[] { "Colors.xaml", "Button.xaml", "TextBox.xaml", "Slider.xaml" })
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/VoicemeeterFancyOsd;component/Resources/Voicemeeter/" + file)
+            });
+
+        CheckPopup(app);
+        CheckPicker();
+        Console.WriteLine("Appearance smoke passed: popup themes, corners, independent colors, scaling, and dark picker.");
+    }
+
+    private static HwndSource HiddenSource(FrameworkElement root, int width, int height)
+    {
+        var source = new HwndSource(new HwndSourceParameters("Appearance smoke")
+        {
+            WindowStyle = unchecked((int)0x80000000), // WS_POPUP, deliberately not WS_VISIBLE
+            Width = width, Height = height, PositionX = -10000, PositionY = -10000
+        });
+        source.RootVisual = root;
+        return source;
+    }
+
+    private static void Layout(FrameworkElement root)
+    {
+        root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        root.Arrange(new Rect(root.DesiredSize));
+        root.UpdateLayout();
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        root.Arrange(new Rect(root.DesiredSize));
+        root.UpdateLayout();
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static Color ReadColor(Brush brush) => ((SolidColorBrush)brush).Color;
+
+    private static void Render(FrameworkElement root, double dpi)
+    {
+        var bitmap = new RenderTargetBitmap(
+            (int)Math.Ceiling(root.ActualWidth * dpi / 96),
+            (int)Math.Ceiling(root.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
+        bitmap.Render(root);
+    }
+
+    private static void CheckPopup(Application app)
+    {
+        var options = new OsdOptions();
+        var popup = Osd.CreatePreviewPopup(options);
+        popup.AllowAutoUpdateSeparators = false;
+        var root = new Border { Background = Brushes.Gray, Padding = new Thickness(10), Child = popup };
+        using var source = HiddenSource(root, 640, 500);
+        Layout(root);
+        var border = (Border)popup.FindName("PopupBorder");
+        var strips = popup.MainContent.Children.Cast<StripControl>().ToArray();
+        var faders = strips.Select(s => (ClrChangeSlider)s.FaderCont.FindName("Fader")).ToArray();
+        var mute = strips.Select(s => ((ButtonContainer)s.ControlBtnsContainer.Children[0]).Btn).ToArray();
+
+        foreach (var theme in Enum.GetValues<PopupTheme>())
+        foreach (var corners in Enum.GetValues<PopupCorners>())
+        {
+            options.PopupTheme = theme;
+            options.PopupCorners = corners;
+            Layout(root);
+            Require(border.CornerRadius.TopLeft == (corners == PopupCorners.Square ? 0 : corners == PopupCorners.Rounded ? 16 : 8), "outer corner");
+            Require(ReadColor(border.Background) == (Color)popup.Resources["OsdSurfaceColor"], "popup surface");
+            Require(ReadColor(border.BorderBrush) == (Color)ColorConverter.ConvertFromString(PopupAppearance.EffectiveOutlineColor(options)), "popup outline");
+            Require(ReadColor(faders[0].Background) == (Color)popup.Resources["FaderNormalColor"], "stationary negative");
+            Require(ReadColor(faders[1].Background) == (Color)popup.Resources["FaderNormalColor"], "stationary zero");
+            Require(ReadColor(faders[2].Background) == (Color)popup.Resources["FaderHotColor"], "stationary positive");
+            Require(ReadColor(strips[0].StripLabel.Foreground) == (Color)popup.Resources["VmDarkLighterTextColor"], "label color");
+            Require(ReadColor(mute[0].NormalColor) == (Color)popup.Resources["VmDarkElementColor"], "button color");
+            faders[0].Value = 3; faders[2].Value = -12; Layout(root);
+            Require(ReadColor(faders[0].Background) == (Color)popup.Resources["FaderHotColor"], "positive crossing");
+            Require(ReadColor(faders[2].Background) == (Color)popup.Resources["FaderNormalColor"], "negative crossing");
+            faders[0].Value = -12; faders[2].Value = 3;
+            foreach (double scale in new[] { 0.5, 1, 2 })
+            {
+                popup.MaxW = 500; popup.MaxH = 450; popup.Scale = scale; Layout(root);
+                Require(root.ActualHeight > 0 && root.ActualHeight <= 500, "scaled layout");
+                foreach (double dpi in new[] { 96, 144, 192 }) Render(root, dpi);
+            }
+        }
+
+        options.PopupTheme = PopupTheme.Black; Layout(root);
+        Require(ReadColor(border.BorderBrush) == Colors.White, "black theme default outline");
+        var blue = Color.FromRgb(158, 216, 244);
+        Require(ReadColor(faders[0].Background) == blue, "black theme default accent");
+        options.PopupOutlineColor = "#FFB000"; Layout(root);
+        Require(ReadColor(border.BorderBrush) == Color.FromRgb(255,176,0), "outline override");
+        Require(ReadColor(faders[0].Background) == blue, "outline independent from fader");
+        options.PopupFaderColor = "#7BE88E"; Layout(root);
+        Require(ReadColor(faders[0].Background) == Color.FromRgb(123,232,142), "fader override");
+        Require(ReadColor(faders[2].Background) == Color.FromRgb(248,99,77), "positive indicator preserved");
+        Require(ReadColor(border.BorderBrush) == Color.FromRgb(255,176,0), "fader independent from outline");
+        options.PopupTheme = PopupTheme.White; Layout(root);
+        Require(ReadColor(border.BorderBrush) == Color.FromRgb(255,176,0), "outline persists across theme");
+        Require(ReadColor(faders[0].Background) == Color.FromRgb(123,232,142), "fader persists across theme");
+        options.PopupOutlineColor = OsdOptions.ThemeColor; Layout(root);
+        Require(ReadColor(border.BorderBrush) == Color.FromRgb(41,109,114), "outline reset");
+        Require(ReadColor(faders[0].Background) == Color.FromRgb(123,232,142), "outline reset independent");
+        options.PopupFaderColor = OsdOptions.ThemeColor; Layout(root);
+        Require(ReadColor(faders[0].Background) == Color.FromRgb(41,109,114), "fader reset");
+        Require(faders[0].Value == -12 && faders[1].Value == 0 && faders[2].Value == 3, "appearance must not change gain");
+        options.BackgroundOpacity = 0.42; Layout(root);
+        Require(Math.Abs(border.Background.Opacity - 0.42) < 1e-6, "opacity");
+        Require((Color)app.Resources["VmBgMainColor"] == Color.FromRgb(44,61,77), "global settings palette unchanged");
+        Console.WriteLine("Popup: 9 combinations, live colors, independent resets, scale 0.5/1/2, 96/144/192 DPI.");
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject node)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+        {
+            var child = VisualTreeHelper.GetChild(node, i);
+            yield return child;
+            foreach (var item in Descendants(child)) yield return item;
+        }
+    }
+
+    private static void CheckPicker()
+    {
+        var view = new PopupColorPickerView("Outline color", "#FFFFFF", "#FFFFFF", true);
+        using var source = HiddenSource(view, 500, 700);
+        Layout(view);
+        var hex = (TextBox)view.FindName("HexInput");
+        var apply = (Button)view.FindName("ApplyButton");
+        var red = (Slider)view.FindName("RedSlider");
+        var green = (Slider)view.FindName("GreenSlider");
+        var blue = (Slider)view.FindName("BlueSlider");
+        var palette = (UniformGrid)view.FindName("Palette");
+        Require(view.SelectedColor == OsdOptions.ThemeColor, "opening without edit must preserve theme");
+        Require(hex.Text == "#FFFFFF" && red.Value == 255 && green.Value == 255 && blue.Value == 255, "initial values");
+        Require(palette.Children.Count == 16, "preset count");
+        hex.Text = "#XYZ123"; Layout(view); Require(!apply.IsEnabled, "invalid HEX");
+        hex.Text = "#12345678"; Layout(view); Require(!apply.IsEnabled, "ARGB must not be silently truncated");
+        hex.Text = "123abc"; Layout(view);
+        Require(apply.IsEnabled && view.SelectedColor == "#123ABC", "valid HEX normalization");
+        Require(red.Value == 18 && green.Value == 58 && blue.Value == 188, "HEX to RGB");
+        red.Value = 42; Layout(view);
+        Require(hex.Text == "#2A3ABC" && view.SelectedColor == "#2A3ABC", "RGB to HEX");
+        palette.Children.Cast<Button>().First(b => b.ToolTip?.ToString() == "#9ED8F4").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Layout(view);
+        Require(view.SelectedColor == "#9ED8F4" && hex.Text == "#9ED8F4", "preset");
+        Require(ReadColor(((Border)view.FindName("SelectedSwatch")).Background) == Color.FromRgb(158,216,244), "swatch");
+        foreach (double dpi in new[] { 96, 144, 192 }) Render(view, dpi);
+        var buttons = Descendants(view).OfType<Button>().ToArray();
+        buttons.First(b => b.Content?.ToString() == "Theme default").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Layout(view);
+        Require(view.SelectedColor == OsdOptions.ThemeColor && hex.Text == "#FFFFFF", "theme reset");
+        int accepted = 0, canceled = 0;
+        view.AcceptRequested += (_, _) => accepted++;
+        view.CancelRequested += (_, _) => canceled++;
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        buttons.First(b => b.Content?.ToString() == "Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(accepted == 1 && canceled == 1, "apply and cancel events");
+        Require(view.ActualWidth <= 400 && view.ActualHeight <= 600, "compact picker");
+        Console.WriteLine("Picker: palette, invalid/valid HEX, RGB, swatches, reset, Apply/Cancel, 96/144/192 DPI.");
+    }
+}

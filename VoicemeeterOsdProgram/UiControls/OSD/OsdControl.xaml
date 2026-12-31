@@ -5,7 +5,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:local="clr-namespace:VoicemeeterOsdProgram.UiControls"
     xmlns:opt="clr-namespace:VoicemeeterOsdProgram.Options"
-    x:Class="VoicemeeterOsdProgram.UiControls.OSD.OsdControl"
+    x:Class="VoicemeeterOsdProgram.UiControls.OSD.OsdControl" x:Name="OsdRoot"
     mc:Ignorable="d"
     HorizontalAlignment="Stretch" VerticalAlignment="Stretch" SnapsToDevicePixels="True">
     <UserControl.Resources>
@@ -17,16 +17,10 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Border CornerRadius="8" SnapsToDevicePixels="False"
-            BorderThickness="{Binding BorderThickness, Source={x:Static opt:OptionsStorage.Osd}, Mode=OneWay}" 
-            IsHitTestVisible="{Binding IsInteractable, Source={x:Static opt:OptionsStorage.Osd}, Mode=OneWay}" >
-        <Border.Background>
-            <SolidColorBrush Color="{DynamicResource VmBgMainColor}"
-                             Opacity="{Binding BackgroundOpacity, Source={x:Static opt:OptionsStorage.Osd}, Mode=OneWay}"/>
-        </Border.Background>
-        <Border.BorderBrush>
-            <SolidColorBrush Color="{DynamicResource VmActiveElementMainColor}"/>
-        </Border.BorderBrush>
+    <Border x:Name="PopupBorder" CornerRadius="{DynamicResource OsdPopupRadius}" Padding="{DynamicResource OsdPopupPadding}" SnapsToDevicePixels="False"
+            Background="{DynamicResource OsdSurfaceBrush}" BorderBrush="{DynamicResource OsdOutlineBrush}"
+            BorderThickness="{Binding AppearanceOptions.BorderThickness, ElementName=OsdRoot, Mode=OneWay}"
+            IsHitTestVisible="{Binding AppearanceOptions.IsInteractable, ElementName=OsdRoot, Mode=OneWay}">
 
         <Viewbox Name="MainContentWrap" StretchDirection="DownOnly" SnapsToDevicePixels="True">
             <Grid Name="SizeWrap">
@@ -38,7 +32,7 @@
                             Margin="5" Padding="0" BorderThickness="0"
                             Width="20" Height="20"
                             HorizontalAlignment="Right" VerticalAlignment="Top" 
-                            Visibility="{Binding IsInteractable, Source={x:Static opt:OptionsStorage.Osd}, 
+                            Visibility="{Binding AppearanceOptions.IsInteractable, ElementName=OsdRoot,
                                 Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}" 
                             Background="Transparent">
                         <Viewbox Stretch="Uniform">

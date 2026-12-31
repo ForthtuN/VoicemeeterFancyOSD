@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using VoicemeeterOsdProgram.UiControls.OSD.Strip;
+using VoicemeeterOsdProgram.Options;
 
 namespace VoicemeeterOsdProgram.UiControls.OSD;
 
@@ -11,9 +12,15 @@ namespace VoicemeeterOsdProgram.UiControls.OSD;
 /// </summary>
 public partial class OsdControl : UserControl
 {
-    public OsdControl()
+    public OsdControl() : this(OptionsStorage.Osd) { }
+
+    public OsdOptions AppearanceOptions { get; }
+
+    internal OsdControl(OsdOptions options)
     {
+        AppearanceOptions = options;
         InitializeComponent();
+        PopupAppearance.Bind(Resources, options);
         MainContent.SizeChanged += OnSizeChange;
         // Viewbox already scales constrained content down without changing the configured scale.
         

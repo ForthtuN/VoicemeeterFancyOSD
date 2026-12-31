@@ -20,6 +20,48 @@ public class OsdOptions : OsdOptionsBase
     private ImmutableHashSet<StripElements> m_neverShowElements = ImmutableHashSet.Create<StripElements>();
     private ImmutableHashSet<uint> m_ignoreStripsIndexes = ImmutableHashSet.Create<uint>();
 
+    private PopupTheme m_popupTheme = PopupTheme.Original;
+    private PopupCorners m_popupCorners = PopupCorners.Original;
+
+    public const string ThemeColor = "Theme";
+    private string m_popupOutlineColor = ThemeColor;
+    private string m_popupFaderColor = ThemeColor;
+
+    [Description("Popup outline color: Theme or #RRGGBB")]
+    public string PopupOutlineColor
+    {
+        get => m_popupOutlineColor;
+        set { var valid = NormalizeColor(value); HandlePropertyChange(ref m_popupOutlineColor, ref valid, (EventHandler<string>)null); }
+    }
+
+    [Description("Fader color at or below 0 dB: Theme or #RRGGBB")]
+    public string PopupFaderColor
+    {
+        get => m_popupFaderColor;
+        set { var valid = NormalizeColor(value); HandlePropertyChange(ref m_popupFaderColor, ref valid, (EventHandler<string>)null); }
+    }
+
+    private static string NormalizeColor(string value)
+    {
+        value = value?.Trim();
+        if (value is null || value.Length != 7 || value[0] != '#') return ThemeColor;
+        foreach (char c in value.AsSpan(1))
+            if (!Uri.IsHexDigit(c)) return ThemeColor;
+        return value.ToUpperInvariant();
+    }
+
+    public PopupTheme PopupTheme
+    {
+        get => m_popupTheme;
+        set { var valid = Enum.IsDefined(value) ? value : PopupTheme.Original; HandlePropertyChange(ref m_popupTheme, ref valid, (EventHandler<PopupTheme>)null); }
+    }
+
+    public PopupCorners PopupCorners
+    {
+        get => m_popupCorners;
+        set { var valid = Enum.IsDefined(value) ? value : PopupCorners.Original; HandlePropertyChange(ref m_popupCorners, ref valid, (EventHandler<PopupCorners>)null); }
+    }
+
     [Description("Dont show OSD if Voicemeeter's window is visible (and not obstructed) or is active window")]
     public bool DontShowIfVoicemeeterVisible 
     {
@@ -157,6 +199,12 @@ public class OsdOptions : OsdOptionsBase
     {
         switch (toPropertyName)
         {
+            case nameof(PopupTheme):
+                PopupTheme = Enum.TryParse<PopupTheme>(fromVal, true, out var theme) ? theme : PopupTheme.Original;
+                return true;
+            case nameof(PopupCorners):
+                PopupCorners = Enum.TryParse<PopupCorners>(fromVal, true, out var corners) ? corners : PopupCorners.Original;
+                return true;
             case nameof(AlwaysShowElements):
                 AlwaysShowElements = ParseEnumerableFrom<StripElements>(fromVal, ",").ToImmutableHashSet();
                 return true;

@@ -56,6 +56,12 @@ foreach ($architecture in @('x64','x86')) {
         Copy-Item -LiteralPath $name -Destination $package.FullName
     }
 
+    # README embeds these public documentation images. Do not copy test output or diagnostics.
+    $docImages = New-Item -ItemType Directory -Force -Path (Join-Path $package.FullName 'docs/images')
+    foreach ($name in @('fancyosd-enhanced-hero.png','popup-theme-matrix.png','dark-color-picker.png')) {
+        Copy-Item -LiteralPath "docs/images/$name" -Destination $docImages.FullName
+    }
+
     # The self-updater expects exactly this top-level directory.
     $zipName = "VoicemeeterFancyOSD-$version-win-$architecture.zip"
     $zip = Join-Path $out.FullName $zipName
@@ -64,7 +70,7 @@ foreach ($architecture in @('x64','x86')) {
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
-        foreach ($name in $requiredForArch + @('LICENSE','README.md','CHANGELOG.md')) {
+        foreach ($name in $requiredForArch + @('LICENSE','README.md','CHANGELOG.md','docs/images/fancyosd-enhanced-hero.png','docs/images/popup-theme-matrix.png','docs/images/dark-color-picker.png')) {
             if ($entries -notcontains "VoicemeeterFancyOSD/$name") { throw "ZIP layout missing: $name" }
         }
         if ($entries | Where-Object { $_ -like 'VoicemeeterFancyOSD/Presenter/*' -and ($architecture -ne 'x64' -or $_ -notin @('VoicemeeterFancyOSD/Presenter/','VoicemeeterFancyOSD/Presenter/FancyOsdPresenter.exe')) }) { throw 'Unexpected presenter ZIP entry' }

@@ -1,5 +1,8 @@
 ﻿namespace VoicemeeterOsdProgram.Types;
 
+public enum PopupTheme { Original, Black, White }
+public enum PopupCorners { Original, Square, Rounded }
+
 public enum HorAlignment
 {
     None,

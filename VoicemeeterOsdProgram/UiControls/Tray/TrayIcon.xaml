@@ -5,7 +5,7 @@
         xmlns:opts="clr-namespace:VoicemeeterOsdProgram.Options">
     <tb:TaskbarIcon x:Name="NotifyIcon"
                     Visibility="Visible"
-                    ToolTipText="Voicemeeter Fancy OSD"
+                    ToolTipText="FancyOSD Enhanced"
                     DataContext="{x:Static opts:OptionsStorage.Other}"
                     MenuActivation="RightClick"
                     TrayMouseDoubleClick="NotifyIcon_TrayMouseDoubleClick">
