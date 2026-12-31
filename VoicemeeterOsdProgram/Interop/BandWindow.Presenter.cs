@@ -40,6 +40,7 @@ public partial class BandWindow
 
     public bool UseHdrFriendlyOpaqueRenderer { get; set; }
     protected bool IsOpaquePresenting => presenting;
+    protected virtual int GetNativeCornerRadiusPixels(int width, int height, double scale) => 0;
 
     private bool BeginPresenting()
     {
@@ -169,7 +170,11 @@ public partial class BandWindow
             bitmap.Render(this);
             if (!presenting || !ReferenceEquals(presenter, activePresenter)) return;
             bitmap.CopyPixels(buffer,w*4,16);
-            BitConverter.TryWriteBytes(buffer.AsSpan(0,4),w);
+            // The wire header stays 16 bytes: the width is at most 4096, so its
+            // unused high 16 bits carry the rounded region radius in physical pixels.
+            // Legacy senders still produce radius zero (an ordinary rectangle).
+            int radius = Math.Clamp(GetNativeCornerRadiusPixels(w, h, dpiScale), 0, Math.Min(w, h) / 2);
+            BitConverter.TryWriteBytes(buffer.AsSpan(0,4), w | (radius << 16));
             BitConverter.TryWriteBytes(buffer.AsSpan(4,4),h);
             BitConverter.TryWriteBytes(buffer.AsSpan(8,4),(int)Math.Round(ActualLeft));
             BitConverter.TryWriteBytes(buffer.AsSpan(12,4),(int)Math.Round(ActualTop));

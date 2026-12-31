@@ -28,6 +28,9 @@ public class OsdWindow : BandWindow
     internal IntPtr RenderHandle => HwndSource?.Handle ?? IntPtr.Zero;
     internal bool IsFadeOutRunning => m_isFadeOutRunning;
 
+    protected override int GetNativeCornerRadiusPixels(int width, int height, double dpiScale) =>
+        Content is OsdControl control ? control.GetNativeCornerRadiusPixels(dpiScale, width, height) : 0;
+
     public OsdWindow() : base()
     {
         m_fadeInAnim = new DoubleAnimation()

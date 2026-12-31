@@ -37,6 +37,16 @@ public partial class OsdControl : UserControl
         Math.Max(0, PopupBorder.ActualWidth - 2 * AppearanceOptions.BorderThickness),
         Math.Max(0, PopupBorder.ActualHeight - 2 * AppearanceOptions.BorderThickness));
 
+    // WPF's nonzero outer radius includes half the (uniform) border thickness.
+    // The LayoutTransform scales the entire popup, while the Viewbox only scales its contents.
+    internal int GetNativeCornerRadiusPixels(double dpiScale, int width, int height)
+    {
+        double radius = PopupBorder.CornerRadius.TopLeft;
+        if (radius <= 0 || !double.IsFinite(dpiScale) || dpiScale <= 0 || width <= 0 || height <= 0) return 0;
+        double outer = (radius + AppearanceOptions.BorderThickness / 2) * Scale * dpiScale;
+        return (int)Math.Clamp(Math.Round(outer, MidpointRounding.AwayFromZero), 0, Math.Min(width, height) / 2);
+    }
+
     public bool AllowAutoUpdateSeparators { get; set; } = true;
 
     private double m_scale = 1;

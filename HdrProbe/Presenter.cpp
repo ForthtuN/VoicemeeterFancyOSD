@@ -16,7 +16,7 @@
 using Microsoft::WRL::ComPtr;
 struct Packet { int32_t w,h,x,y; };
 static_assert(sizeof(Packet)==16);
-struct Frame { Packet p; std::vector<unsigned char> data; };
+struct Frame { Packet p; int radius=0; std::vector<unsigned char> data; };
 constexpr UINT FrameMessage=WM_APP+1;
 static bool selfCheck=false, protocolCheck=false, frameCheck=false;
 static FILE* logFile=nullptr;
@@ -26,6 +26,8 @@ struct Renderer {
     ComPtr<IDXGISwapChain1> chain;
 
     int w=0,h=0;
+    int regionW=-1, regionH=-1, regionRadius=-1;
+    bool regionActive=false, regionDisabled=false;
     static void Check(HRESULT hr) { if(FAILED(hr)) throw hr; }
     void Init(HWND hwnd,int width,int height) {
         HRESULT hr=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx);
@@ -49,9 +51,79 @@ struct Renderer {
             Check(chain3->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
         w=width; h=height;
     }
+    // The flip-discard swapchain stays opaque. Restrict its HWND geometry rather
+    // than changing alpha/composition. Cache by requested pixel shape; never
+    // allocate regions for unchanged frames, and square mode has no region.
+    void ClearRegion(HWND hwnd) noexcept {
+        if(!regionActive) return;
+        if(SetWindowRgn(hwnd,nullptr,IsWindowVisible(hwnd))) {
+            regionActive=false;
+            if(logFile) {fprintf(logFile,"window region cleared\n");fflush(logFile);}
+        } else if(logFile) {
+            fprintf(logFile,"window region clear failed; native presenter retained\n");fflush(logFile);
+        }
+    }
+    void ApplyRegion(HWND hwnd, int width, int height, int radius) noexcept {
+        if(regionW==width && regionH==height && regionRadius==radius) return;
+        regionW=width; regionH=height; regionRadius=radius;
+        if(radius==0 || regionDisabled) {
+            ClearRegion(hwnd);
+            return;
+        }
+        HRGN clip=CreateRoundRectRgn(0,0,width,height,2*radius,2*radius);
+        if(clip && SetWindowRgn(hwnd,clip,IsWindowVisible(hwnd))) {
+            // On success the system owns clip; do not delete it.
+            regionActive=true;
+            if(logFile) {fprintf(logFile,"window region applied %dx%d radius=%d\n",width,height,radius);fflush(logFile);}
+        } else {
+            if(clip) DeleteObject(clip); // Ownership did not transfer.
+            regionDisabled=true;
+            if(logFile) {fprintf(logFile,"window region failed; keeping native rectangular presentation\n");fflush(logFile);}
+            ClearRegion(hwnd);
+        }
+    }
+
+    // Only the hidden runner path verifies the actual window region after each
+    // serialized frame; never allocate/query a diagnostic HRGN in normal use.
+    void VerifyRegion(HWND hwnd, const Packet& p, int radius) {
+        RECT window{};
+        if(!GetWindowRect(hwnd,&window) || window.left!=p.x || window.top!=p.y ||
+           window.right-window.left!=p.w || window.bottom-window.top!=p.h) {
+            if(logFile) {fprintf(logFile,"region self-check window=%ld,%ld..%ld,%ld expected=%d,%d %dx%d\n",
+                window.left,window.top,window.right,window.bottom,p.x,p.y,p.w,p.h);fflush(logFile);}
+            throw E_FAIL;
+        }
+        HRGN check=CreateRectRgn(0,0,0,0);
+        if(!check) throw E_FAIL;
+        int kind=GetWindowRgn(hwnd,check);
+        bool valid=false;
+        if(radius==0) valid=kind==ERROR && !regionActive;
+        else {
+            RECT bounds{};
+            valid=!regionDisabled && regionActive && kind!=ERROR && GetRgnBox(check,&bounds)!=ERROR &&
+                bounds.left==0 && bounds.top==0 && bounds.right==p.w && bounds.bottom==p.h &&
+                PtInRegion(check,p.w/2,p.h/2) && PtInRegion(check,0,p.h/2) &&
+                PtInRegion(check,p.w-1,p.h/2) && PtInRegion(check,p.w/2,0) &&
+                PtInRegion(check,p.w/2,p.h-1);
+            if(radius>=3) valid=valid && !PtInRegion(check,0,0) && !PtInRegion(check,p.w-1,0) &&
+                !PtInRegion(check,0,p.h-1) && !PtInRegion(check,p.w-1,p.h-1);
+        }
+        if(!valid && logFile) {
+            RECT actual{};
+            GetRgnBox(check,&actual);
+            fprintf(logFile,"region self-check mismatch kind=%d bounds=%ld,%ld..%ld,%ld expected=%dx%d radius=%d\n",
+                kind,actual.left,actual.top,actual.right,actual.bottom,p.w,p.h,radius);fflush(logFile);
+        }
+        DeleteObject(check);
+        if(!valid) throw E_FAIL;
+    }
+
     void Draw(HWND hwnd,Frame& f) {
         auto p=f.p;
         if(!selfCheck && !frameCheck && !SetWindowPos(hwnd,HWND_TOPMOST,p.x,p.y,p.w,p.h,SWP_NOACTIVATE|SWP_SHOWWINDOW)) throw E_FAIL;
+        if(frameCheck && !SetWindowPos(hwnd,nullptr,p.x,p.y,p.w,p.h,SWP_NOACTIVATE|SWP_NOZORDER)) throw E_FAIL;
+        ApplyRegion(hwnd,p.w,p.h,f.radius);
+        if(frameCheck) VerifyRegion(hwnd,p,f.radius);
         if(!dev) Init(hwnd,p.w,p.h);
         if(w!=p.w||h!=p.h) {
             Check(chain->ResizeBuffers(2,p.w,p.h,DXGI_FORMAT_B8G8R8A8_UNORM,0)); w=p.w; h=p.h;
@@ -103,8 +175,15 @@ static void Receive(HWND hwnd,DWORD ui) noexcept {
         DWORD headerBytes=0;
         while(true) {
             if(!ReadAll(in,&f.p,sizeof(f.p),&headerBytes)) {if(headerBytes!=0)status=3;break;}
+            // Legacy 16-byte packets remain valid (radius zero). The high bits
+            // of the formerly width-only field encode the radius in device pixels.
+            if(f.p.w<0) {status=3;break;}
+            const auto packed=static_cast<uint32_t>(f.p.w);
+            f.radius=static_cast<int>(packed>>16);
+            f.p.w=static_cast<int32_t>(packed&0xFFFFu);
             const auto p=f.p;
-            if(p.w<0||p.h<0||p.w>4096||p.h>4096||p.w*p.h>4194304||(p.w==0)!=(p.h==0)) {status=3;break;}
+            if(p.h<0||p.w>4096||p.h>4096||p.w*p.h>4194304||(p.w==0)!=(p.h==0)||
+               f.radius>(std::min)(p.w,p.h)/2) {status=3;break;}
             f.data.resize(static_cast<size_t>(p.w)*p.h*4);
             if(!ReadAll(in,f.data.data(),static_cast<DWORD>(f.data.size()))) {status=3;break;}
             {
@@ -126,7 +205,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) {
     if(!RegisterClassW(&cls)) return 1;
     auto hwnd=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT,cls.lpszClassName,L"FancyOSD",WS_POPUP,0,0,2,2,nullptr,nullptr,instance,nullptr);
     if(!hwnd) return 1;
-    if(selfCheck) { try {Frame f{{2,2,0,0},std::vector<unsigned char>(16,0)};renderer.Draw(hwnd,f);return 0;} catch(...) {return 2;} }
+    if(selfCheck) { try {Frame f{{2,2,0,0},0,std::vector<unsigned char>(16,0)};renderer.Draw(hwnd,f);return 0;} catch(...) {return 2;} }
     std::thread(Receive,hwnd,GetCurrentThreadId()).detach();
     MSG msg{};int rc;while((rc=GetMessageW(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     // No static teardown racing the input reader; OS closes process resources.

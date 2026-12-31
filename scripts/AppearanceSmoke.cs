@@ -31,6 +31,7 @@ internal static class AppearanceSmoke
         CheckPopup(app);
         CheckAppearanceV2();
         CheckArtworkCoverage();
+        CheckNativeCornerGeometry();
         CheckPicker();
         CheckBlockedPresenterHide();
         CheckStartupDisplayRecovery();
@@ -307,6 +308,59 @@ internal static class AppearanceSmoke
         Require(((SolidColorBrush)popup.Resources["OsdLabelBackdrop"]).Color.A > 200, "localized label backplate");
         Require(((SolidColorBrush)popup.Resources["OsdFaderBackdrop"]).Color.A > 200, "localized track backplate");
         Console.WriteLine("GTA artwork: 105% fit, visible mark inside full-bleed 71×192 and wide viewports, live resize, opacity applied once.");
+    }
+
+    private static void CheckNativeCornerGeometry()
+    {
+        var options = new OsdOptions();
+        PopupAppearance.SelectTheme(options, PopupTheme.GtaVI);
+        var popup = Osd.CreatePreviewPopup(options);
+        var root = new Border { Background = Brushes.DimGray, Padding = new Thickness(12), Child = popup };
+        using var source = HiddenSource(root, 640, 500);
+        var border = (Border)popup.FindName("PopupBorder");
+        string output = Environment.GetEnvironmentVariable("FANCYOSD_PREVIEW_DIR");
+        foreach (var corners in new[] { PopupCorners.Original, PopupCorners.Square, PopupCorners.Rounded,
+            PopupCorners.Original })
+        {
+            options.PopupCorners = corners;
+            foreach (double scale in new[] { 0.5, 1, 2 })
+            {
+                popup.MaxW = 500; popup.MaxH = 450; popup.Scale = scale;
+                Layout(root);
+                foreach (double dpi in new[] { 1, 1.5, 2 })
+                {
+                    int w = (int)Math.Ceiling(popup.ActualWidth * dpi);
+                    int h = (int)Math.Ceiling(popup.ActualHeight * dpi);
+                    double logical = corners == PopupCorners.Original ? 8.5 : corners == PopupCorners.Rounded ? 16.5 : 0;
+                    int expected = (int)Math.Min(Math.Round(logical * scale * dpi, MidpointRounding.AwayFromZero), Math.Min(w,h) / 2);
+                    Require(popup.GetNativeCornerRadiusPixels(dpi,w,h) == expected, "native radius from actual corner, scale, DPI and extent");
+                }
+            }
+            popup.Scale = 1;
+            Layout(root);
+            if (!string.IsNullOrEmpty(output))
+            {
+                System.IO.Directory.CreateDirectory(output);
+                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * 1.5),
+                    (int)Math.Ceiling(root.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
+                bitmap.Render(root);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var stream = System.IO.File.Create(System.IO.Path.Combine(output, "Native-corners-" + corners + ".png"));
+                encoder.Save(stream);
+            }
+        }
+        options.BorderThickness = 4;
+        options.PopupCorners = PopupCorners.Rounded;
+        Layout(root);
+        Require(popup.GetNativeCornerRadiusPixels(1, 500, 300) == 18, "outer radius includes half border thickness");
+        options.PopupCorners = PopupCorners.Square;
+        Layout(root);
+        Require(popup.GetNativeCornerRadiusPixels(2, 500, 300) == 0, "square is never clipped");
+        options.PopupCorners = PopupCorners.Rounded;
+        Layout(root);
+        Require(popup.GetNativeCornerRadiusPixels(2, 12, 72) == 6, "radius clamped to half smaller dimension");
+        Console.WriteLine("Native corner geometry: live Original / Square / Rounded, 0.5–2 scale, 96/144/192 DPI, border thickness and bounds.");
     }
 
     // Exercise the actual BandWindow queue and independent DispatcherTimer on the

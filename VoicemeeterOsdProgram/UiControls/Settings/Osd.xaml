@@ -71,7 +71,7 @@
                 <local:CheckboxWrap x:Name="HdrOpaqueRendererOption" ToolTipService.ShowOnDisabled="True" IsChecked="{Binding DataContext.UseHdrFriendlyOpaqueRenderer, ElementName=OsdOptControl, Mode=TwoWay}">
                     <local:CheckboxWrap.DataContext>
                         <vm:CheckboxWrapViewModel Content="HDR-friendly opaque OSD (x64 only)"
-                            TooltipContent="Experimental; restart required. Passive OSD only; opaque rectangle, no opacity fades, click-through across applications is not guaranteed. Actual HDR compatibility depends on Windows and the GPU driver."/>
+                            TooltipContent="Experimental; restart required. Passive OSD only; opaque surface with experimental corner clipping, no opacity fades, click-through across applications is not guaranteed. Actual HDR compatibility depends on Windows and the GPU driver."/>
                     </local:CheckboxWrap.DataContext>
                 </local:CheckboxWrap>
 

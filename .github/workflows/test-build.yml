@@ -112,7 +112,7 @@ jobs:
           if not defined VSROOT exit /b 1
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           mkdir x64\Release\Presenter
-          cl /nologo /std:c++17 /EHsc /DUNICODE /D_UNICODE /W4 /MT /Fe:x64\Release\Presenter\FancyOsdPresenter.exe HdrProbe\Presenter.cpp /link /SUBSYSTEM:WINDOWS d3d11.lib dcomp.lib dxgi.lib user32.lib || exit /b 1
+          cl /nologo /std:c++17 /EHsc /DUNICODE /D_UNICODE /W4 /MT /Fe:x64\Release\Presenter\FancyOsdPresenter.exe HdrProbe\Presenter.cpp /link /SUBSYSTEM:WINDOWS d3d11.lib dcomp.lib dxgi.lib user32.lib gdi32.lib || exit /b 1
 
       - name: Verify the native presenter's input, resize, hide, EOF and malformed stream handling
         shell: pwsh

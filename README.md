@@ -60,7 +60,7 @@ FancyOSD uses a normal WPF overlay and includes an optional fullscreen host. Beg
 Enhanced also includes an **experimental HDR-friendly opaque presenter** for passive OSD on x64. It is an opt-in alternative; the normal overlay remains available. Enable it from the OSD options and restart the program if you want to test it.
 
 - The opaque presenter is intended to improve compatibility with HDR-sensitive presentation paths.
-- Its native surface is an opaque rectangle. True transparent outer corners and opacity fades are not available in that mode.
+- Its swapchain remains opaque. Original and Rounded corners use experimental HWND region clipping, while Square uses the full rectangle. The clipped exterior reveals the desktop, but per-pixel transparency and opacity fades are not available in this mode. If region creation fails, the native presenter keeps its rectangular fallback.
 - HDR and fullscreen behavior depends on your game, Windows, GPU, driver and presentation mode. RTX HDR compatibility is not guaranteed. The normal executable preserved RTX HDR on a previously tested configuration; neither the experimental presenter nor every game/driver combination is certified.
 - If the OSD cannot appear above a fullscreen app, try the optional fullscreen host after exiting the normal executable. Do not run both at once.
 
